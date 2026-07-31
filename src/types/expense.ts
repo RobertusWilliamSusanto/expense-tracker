@@ -5,6 +5,14 @@ export interface Expense {
   created_at: string;
   title: string;
   amount: number;
+  user_id?: string | null;
+}
+
+export interface ExpenseStats {
+  today_total: number;
+  week_total: number;
+  month_total: number;
+  grand_total: number;
 }
 
 export const expenseSchema = z.object({

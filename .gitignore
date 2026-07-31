@@ -1,4 +1,4 @@
-# dependencies (sangat berat, tidak perlu di-upload)
+# dependencies (sangat berat, diabaikan)
 /node_modules
 /.pnp
 .pnp.js
@@ -6,7 +6,7 @@
 # testing & coverage
 /coverage
 
-# Next.js build output (dibuat otomatis oleh Vercel saat deployment)
+# Next.js build output (dibuat otomatis oleh Vercel)
 /.next/
 /out/
 

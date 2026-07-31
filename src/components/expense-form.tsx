@@ -8,7 +8,12 @@ import { createExpense } from "@/app/actions";
 import CategoryCarousel from "@/components/category-carousel";
 import { Loader2, Plus } from "lucide-react";
 
-export default function ExpenseForm() {
+// 1. Tambahkan Interface Props untuk menerima onSuccess
+interface ExpenseFormProps {
+  onSuccess?: () => void;
+}
+
+export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -49,6 +54,12 @@ export default function ExpenseForm() {
     }
 
     reset();
+    
+    // 2. Panggil callback onSuccess jika ada untuk me-load data statistik real-time
+    if (onSuccess) {
+      onSuccess();
+    }
+
     if (titleInputRef.current) {
       titleInputRef.current.focus();
     }

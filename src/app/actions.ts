@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { expenseSchema } from "@/types/expense";
+import { expenseSchema, ExpenseStats } from "@/types/expense";
 import { revalidatePath } from "next/cache";
 
 export async function createExpense(formData: { title: string; amount: number }) {
@@ -17,10 +17,8 @@ export async function createExpense(formData: { title: string; amount: number })
   const { title, amount } = validatedFields.data;
   const supabase = await createClient();
 
-  // Dapatkan session user aktif (jika menggunakan auth)
   const { data: { user } } = await supabase.auth.getUser();
 
-  // Susun payload transaksi
   const payload: { title: string; amount: number; user_id?: string } = {
     title,
     amount,
@@ -30,11 +28,9 @@ export async function createExpense(formData: { title: string; amount: number })
     payload.user_id = user.id;
   }
 
-  // Simpan data ke Supabase (Sekarang sudah lolos RLS Policy!)
   const { error } = await supabase.from("expenses").insert([payload]);
 
   if (error) {
-    console.error("Supabase RLS Error:", error);
     return {
       success: false,
       message: "Gagal menyimpan pengeluaran: " + error.message,
@@ -94,4 +90,29 @@ export async function deleteExpense(id: number) {
 
   revalidatePath("/");
   return { success: true };
+}
+
+export async function fetchExpenseStats(): Promise<ExpenseStats> {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+
+  const { data, error } = await supabase.rpc("get_expense_stats", {
+    p_user_id: user?.id || null,
+  });
+
+  if (error || !data || data.length === 0) {
+    return {
+      today_total: 0,
+      week_total: 0,
+      month_total: 0,
+      grand_total: 0,
+    };
+  }
+
+  return {
+    today_total: Number(data[0].today_total),
+    week_total: Number(data[0].week_total),
+    month_total: Number(data[0].month_total),
+    grand_total: Number(data[0].grand_total),
+  };
 }

@@ -5,7 +5,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Format Angka ke Rupiah Lengkap (contoh: Rp 1.250.000)
 export function formatRupiah(amount: number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -15,13 +14,12 @@ export function formatRupiah(amount: number): string {
   }).format(amount);
 }
 
-// Format Ringkas (contoh: Rp 120k, Rp 1.25M)
 export function formatRupiahCompact(amount: number): string {
   if (amount >= 1_000_000_000) {
-    return `Rp ${(amount / 1_000_000_000).toFixed(2)}B`;
+    return `Rp ${(amount / 1_000_000_000).toFixed(1)}B`;
   }
   if (amount >= 1_000_000) {
-    return `Rp ${(amount / 1_000_000).toFixed(2)}M`;
+    return `Rp ${(amount / 1_000_000).toFixed(1)}M`;
   }
   if (amount >= 1_000) {
     return `Rp ${(amount / 1_000).toFixed(0)}k`;
@@ -29,26 +27,11 @@ export function formatRupiahCompact(amount: number): string {
   return formatRupiah(amount);
 }
 
-// Format Tanggal Cerdas
-export function formatDate(dateString: string): string {
+export function formatDateWIB(dateString: string): string {
   const date = new Date(dateString);
-  const now = new Date();
-
-  const isToday = date.toDateString() === now.toDateString();
-
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday = date.toDateString() === yesterday.toDateString();
-
-  const timeStr = new Intl.DateTimeFormat("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-
-  if (isToday) return `Hari ini, ${timeStr}`;
-  if (isYesterday) return `Kemarin, ${timeStr}`;
-
+  
   return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
     day: "numeric",
     month: "short",
     hour: "2-digit",
@@ -56,7 +39,6 @@ export function formatDate(dateString: string): string {
   }).format(date);
 }
 
-// Penentu Emoji Otomatis berdasarkan Judul Transaksi
 export function getCategoryEmoji(title: string): string {
   const lower = title.toLowerCase();
   if (lower.includes("makan") || lower.includes("nasi") || lower.includes("mie") || lower.includes("bakso") || lower.includes("soto")) return "🍜";
@@ -65,5 +47,7 @@ export function getCategoryEmoji(title: string): string {
   if (lower.includes("belanja") || lower.includes("indomaret") || lower.includes("alfamart") || lower.includes("supermarket")) return "🛒";
   if (lower.includes("parkir") || lower.includes("tol")) return "🚗";
   if (lower.includes("listrik") || lower.includes("air") || lower.includes("wifi") || lower.includes("pulsa")) return "⚡";
+  if (lower.includes("game") || lower.includes("hiburan")) return "🎮";
+  if (lower.includes("obat") || lower.includes("sehat")) return "💊";
   return "💸";
 }
