@@ -20,7 +20,10 @@ export default function ExpenseItem({
   return (
     <div className="group rounded-2xl border border-gray-800 bg-[#111827] p-4 shadow-sm hover:border-gray-700 transition-all flex items-center justify-between">
       <div className="flex items-center gap-3">
-        <div className="w-11 h-11 rounded-2xl bg-gray-800/80 flex items-center justify-center text-xl flex-shrink-0">
+        <div 
+          className="w-11 h-11 rounded-2xl bg-gray-800/80 flex items-center justify-center text-xl flex-shrink-0"
+          aria-hidden="true"
+        >
           {emoji}
         </div>
         <div>
@@ -34,21 +37,21 @@ export default function ExpenseItem({
       </div>
 
       <div className="flex items-center gap-3">
-        {/* Control Buttons */}
+        {/* Accessible Control Buttons */}
         <div className="flex items-center gap-1 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity">
           <button
             type="button"
+            aria-label={`Edit transaksi ${expense.title}`}
             onClick={() => onEdit(expense)}
-            className="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition-colors"
-            title="Edit Transaksi"
+            className="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-xl transition-colors cursor-pointer"
           >
             <Pencil className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
+            aria-label={`Hapus transaksi ${expense.title}`}
             onClick={() => onDelete(expense)}
-            className="p-2 text-gray-400 hover:text-red-400 hover:bg-red-950/40 rounded-xl transition-colors"
-            title="Hapus Transaksi"
+            className="p-2 text-gray-400 hover:text-red-400 hover:bg-red-950/40 rounded-xl transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>

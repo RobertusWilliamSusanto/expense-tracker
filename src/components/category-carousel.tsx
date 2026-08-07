@@ -31,18 +31,16 @@ export default function CategoryCarousel({
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
 
-  // Is Dragging State (Support Drag dengan Mouse di Desktop)
-  const [isMouseDown, setIsMouseDown] = useState(false);
-  const [startX, setStartX] = useState(0);
-  const [scrollLeftPos, setScrollLeftPos] = useState(0);
+  // Ref untuk melacak status drag tanpa memicu re-render React berlebih (Optimized INP)
+  const isDraggingRef = useRef(false);
+  const startXRef = useRef(0);
+  const scrollLeftRef = useRef(0);
 
-  // Cek posisi scroll untuk menentukan visibilitas tombol & gradient fade
   const updateScrollState = useCallback(() => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
     const { scrollLeft, scrollWidth, clientWidth } = el;
-    // Toleransi 2px untuk pembulatan sub-pixel browser
     setCanScrollLeft(scrollLeft > 2);
     setCanScrollRight(scrollLeft < scrollWidth - clientWidth - 2);
   }, []);
@@ -61,41 +59,40 @@ export default function CategoryCarousel({
     };
   }, [updateScrollState]);
 
-  // Handler Navigasi Tombol Panah
   const handleScroll = (direction: "left" | "right") => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
-    const scrollAmount = el.clientWidth * 0.7; // Scroll 70% dari lebar container
+    const scrollAmount = el.clientWidth * 0.7;
     el.scrollBy({
       left: direction === "left" ? -scrollAmount : scrollAmount,
       behavior: "smooth",
     });
   };
 
-  // Handler Mouse Dragging untuk Desktop
+  // High-performance non-react-state mouse drag handling
   const handleMouseDown = (e: React.MouseEvent) => {
     const el = scrollContainerRef.current;
     if (!el) return;
 
-    setIsMouseDown(true);
-    setStartX(e.pageX - el.offsetLeft);
-    setScrollLeftPos(el.scrollLeft);
+    isDraggingRef.current = true;
+    startXRef.current = e.pageX - el.offsetLeft;
+    scrollLeftRef.current = el.scrollLeft;
   };
 
   const handleMouseLeaveOrUp = () => {
-    setIsMouseDown(false);
+    isDraggingRef.current = false;
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isMouseDown) return;
+    if (!isDraggingRef.current) return;
     e.preventDefault();
     const el = scrollContainerRef.current;
     if (!el) return;
 
     const x = e.pageX - el.offsetLeft;
-    const walk = (x - startX) * 1.5; // Kecepatan drag
-    el.scrollLeft = scrollLeftPos - walk;
+    const walk = (x - startXRef.current) * 1.5;
+    el.scrollLeft = scrollLeftRef.current - walk;
   };
 
   return (
@@ -106,7 +103,7 @@ export default function CategoryCarousel({
           type="button"
           aria-label="Scroll Kategori Kiri"
           onClick={() => handleScroll("left")}
-          className="absolute left-0 top-1/2 -translate-y-1/2 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-gray-900/90 text-white shadow-lg border border-gray-700/80 backdrop-blur-md transition-all hover:scale-110 active:scale-95"
+          className="absolute left-0 top-1/2 -translate-y-1/2 z-25 flex h-8 w-8 items-center justify-center rounded-full bg-gray-900/90 text-white shadow-lg border border-gray-700/80 backdrop-blur-md transition-all hover:scale-110 active:scale-95"
         >
           <ChevronLeft className="h-4 w-4 stroke-[2.5]" />
         </button>
@@ -118,13 +115,13 @@ export default function CategoryCarousel({
           type="button"
           aria-label="Scroll Kategori Kanan"
           onClick={() => handleScroll("right")}
-          className="absolute right-0 top-1/2 -translate-y-1/2 z-20 flex h-8 w-8 items-center justify-center rounded-full bg-gray-900/90 text-white shadow-lg border border-gray-700/80 backdrop-blur-md transition-all hover:scale-110 active:scale-95"
+          className="absolute right-0 top-1/2 -translate-y-1/2 z-25 flex h-8 w-8 items-center justify-center rounded-full bg-gray-900/90 text-white shadow-lg border border-gray-700/80 backdrop-blur-md transition-all hover:scale-110 active:scale-95"
         >
           <ChevronRight className="h-4 w-4 stroke-[2.5]" />
         </button>
       )}
 
-      {/* Fade Gradient Indicator Kanan & Kiri */}
+      {/* Fade Gradient Indicator */}
       <div
         className={`pointer-events-none absolute left-0 top-0 bottom-0 w-8 z-10 bg-gradient-to-r from-[#0B0F17] to-transparent transition-opacity duration-300 ${
           canScrollLeft ? "opacity-100" : "opacity-0"
@@ -143,10 +140,7 @@ export default function CategoryCarousel({
         onMouseLeave={handleMouseLeaveOrUp}
         onMouseUp={handleMouseLeaveOrUp}
         onMouseMove={handleMouseMove}
-        className={`
-          flex items-center gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory py-1 px-1
-          scroll-smooth touch-pan-x cursor-grab active:cursor-grabbing
-        `}
+        className="flex items-center gap-2.5 overflow-x-auto no-scrollbar snap-x snap-mandatory py-1 px-1 scroll-smooth touch-pan-x cursor-grab active:cursor-grabbing"
         role="tablist"
         aria-label="Kategori Pengeluaran"
       >

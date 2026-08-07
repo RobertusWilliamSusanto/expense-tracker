@@ -8,7 +8,6 @@ import { createExpense } from "@/app/actions";
 import CategoryCarousel from "@/components/category-carousel";
 import { Loader2, Plus } from "lucide-react";
 
-// 1. Tambahkan Interface Props untuk menerima onSuccess
 interface ExpenseFormProps {
   onSuccess?: () => void;
 }
@@ -55,7 +54,6 @@ export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
 
     reset();
     
-    // 2. Panggil callback onSuccess jika ada untuk me-load data statistik real-time
     if (onSuccess) {
       onSuccess();
     }
@@ -99,7 +97,6 @@ export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
             type="text"
             placeholder="Contoh: Makan siang"
             className="w-full bg-transparent text-sm font-semibold text-white outline-none placeholder:text-gray-500 mt-1"
-            autoFocus
           />
           {errors.title && (
             <p className="mt-1 text-xs font-medium text-red-500">{errors.title.message}</p>
@@ -130,7 +127,7 @@ export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="h-[52px] w-full rounded-xl bg-white text-sm font-bold text-gray-900 hover:bg-gray-100 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-md btn-press"
+          className="h-[52px] w-full rounded-xl bg-white text-sm font-bold text-gray-900 hover:bg-gray-100 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
         >
           {isSubmitting ? (
             <Loader2 className="w-5 h-5 animate-spin" />

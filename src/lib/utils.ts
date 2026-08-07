@@ -28,15 +28,18 @@ export function formatRupiahCompact(amount: number): string {
 }
 
 export function formatDateWIB(dateString: string): string {
-  const date = new Date(dateString);
-  
-  return new Intl.DateTimeFormat("id-ID", {
-    timeZone: "Asia/Jakarta",
-    day: "numeric",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
+  try {
+    const date = new Date(dateString);
+    return new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(date);
+  } catch {
+    return dateString;
+  }
 }
 
 export function getCategoryEmoji(title: string): string {
