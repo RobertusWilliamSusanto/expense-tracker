@@ -17,7 +17,9 @@ export async function createExpense(formData: { title: string; amount: number })
   const { title, amount } = validatedFields.data;
   const supabase = await createClient();
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   const payload: { title: string; amount: number; user_id?: string } = {
     title,
@@ -33,7 +35,7 @@ export async function createExpense(formData: { title: string; amount: number })
   if (error) {
     return {
       success: false,
-      message: "Gagal menyimpan pengeluaran: " + error.message,
+      message: "Gagal menyimpan pengeluaran. Silakan coba beberapa saat lagi.",
     };
   }
 
@@ -65,7 +67,7 @@ export async function updateExpense(
   if (error) {
     return {
       success: false,
-      message: "Gagal memperbarui pengeluaran: " + error.message,
+      message: "Gagal memperbarui pengeluaran. Silakan coba beberapa saat lagi.",
     };
   }
 
@@ -76,15 +78,12 @@ export async function updateExpense(
 export async function deleteExpense(id: number) {
   const supabase = await createClient();
 
-  const { error } = await supabase
-    .from("expenses")
-    .delete()
-    .eq("id", id);
+  const { error } = await supabase.from("expenses").delete().eq("id", id);
 
   if (error) {
     return {
       success: false,
-      message: "Gagal menghapus pengeluaran: " + error.message,
+      message: "Gagal menghapus pengeluaran. Silakan coba beberapa saat lagi.",
     };
   }
 
@@ -94,7 +93,9 @@ export async function deleteExpense(id: number) {
 
 export async function fetchExpenseStats(): Promise<ExpenseStats> {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
 
   const { data, error } = await supabase.rpc("get_expense_stats", {
     p_user_id: user?.id || null,

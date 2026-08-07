@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Expense, ExpenseStats } from "@/types/expense";
 import { fetchExpenseStats } from "@/app/actions";
@@ -28,29 +28,52 @@ export default function Home() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
-  const supabase = createClient();
+  // Memoize Singleton Supabase Client agar tidak dibuat ulang tiap render
+  const supabase = useMemo(() => createClient(), []);
 
-  // Load Data Utuh & Statistik dari PostgreSQL
+  // Parallel Fetching + Race Condition Guard
   const loadData = useCallback(async () => {
-    // 1. Fetch Expenses History
-    const { data } = await supabase
-      .from("expenses")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(100);
+    let isCurrent = true;
 
-    setExpenses(data || []);
+    try {
+      // Eksekusi Parallel Fetching untuk memangkas Network Latency
+      const [historyResponse, statsData] = await Promise.all([
+        supabase
+          .from("expenses")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(100),
+        fetchExpenseStats(),
+      ]);
 
-    // 2. Fetch Calculated RPC Stats (WIB Timezone)
-    const statsData = await fetchExpenseStats();
-    setStats(statsData);
+      if (!isCurrent) return;
 
-    setLoading(false);
+      if (historyResponse.data) {
+        setExpenses(historyResponse.data);
+      }
+      setStats(statsData);
+    } catch (err) {
+      console.error("Failed to sync application data:", err);
+    } finally {
+      if (isCurrent) {
+        setLoading(false);
+      }
+    }
+
+    return () => {
+      isCurrent = false;
+    };
   }, [supabase]);
 
-  // Setup Supabase Realtime Subscription (Dual-Tab Synchronization)
+  // Realtime Subscription Management
   useEffect(() => {
-    loadData();
+    let cleanupLoadData: (() => void) | undefined;
+
+    const runLoad = async () => {
+      cleanupLoadData = await loadData();
+    };
+
+    runLoad();
 
     const channel = supabase
       .channel("realtime_expenses")
@@ -58,13 +81,13 @@ export default function Home() {
         "postgres_changes",
         { event: "*", schema: "public", table: "expenses" },
         () => {
-          // Sync Otomatis saat ada insert/update/delete dari tab/perangkat lain
           loadData();
         }
       )
       .subscribe();
 
     return () => {
+      if (cleanupLoadData) cleanupLoadData();
       supabase.removeChannel(channel);
     };
   }, [supabase, loadData]);
