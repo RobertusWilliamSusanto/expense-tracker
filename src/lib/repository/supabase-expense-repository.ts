@@ -1,6 +1,7 @@
 import { Expense, ExpenseStats } from "@/types/expense";
 import { ExpenseRepository, RepoResult } from "@/lib/repository/types";
 import { createClient } from "@/lib/supabase/client";
+import { assertSupabaseMutationAllowed } from "@/lib/guard/env-guard";
 import {
   createExpense,
   updateExpense,
@@ -31,10 +32,15 @@ export class SupabaseExpenseRepository implements ExpenseRepository {
   }
 
   async create(data: { title: string; amount: number }): Promise<RepoResult<Expense>> {
+    const guard = assertSupabaseMutationAllowed();
+    if (!guard.allowed) {
+      return { ok: false, code: guard.reason };
+    }
+
     try {
       const result = await createExpense(data);
       if (!result.success) {
-        return { ok: false, code: "CREATE_EXPENSE_FAILED" };
+        return { ok: false, code: result.message || "CREATE_EXPENSE_FAILED" };
       }
       return { ok: true };
     } catch {
@@ -46,10 +52,15 @@ export class SupabaseExpenseRepository implements ExpenseRepository {
     id: number,
     data: { title: string; amount: number }
   ): Promise<RepoResult<Expense>> {
+    const guard = assertSupabaseMutationAllowed();
+    if (!guard.allowed) {
+      return { ok: false, code: guard.reason };
+    }
+
     try {
       const result = await updateExpense(id, data);
       if (!result.success) {
-        return { ok: false, code: "UPDATE_EXPENSE_FAILED" };
+        return { ok: false, code: result.message || "UPDATE_EXPENSE_FAILED" };
       }
       return { ok: true };
     } catch {
@@ -58,10 +69,15 @@ export class SupabaseExpenseRepository implements ExpenseRepository {
   }
 
   async delete(id: number): Promise<RepoResult<void>> {
+    const guard = assertSupabaseMutationAllowed();
+    if (!guard.allowed) {
+      return { ok: false, code: guard.reason };
+    }
+
     try {
       const result = await deleteExpense(id);
       if (!result.success) {
-        return { ok: false, code: "DELETE_EXPENSE_FAILED" };
+        return { ok: false, code: result.message || "DELETE_EXPENSE_FAILED" };
       }
       return { ok: true };
     } catch {

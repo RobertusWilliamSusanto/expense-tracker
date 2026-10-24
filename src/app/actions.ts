@@ -3,8 +3,17 @@
 import { createClient } from "@/lib/supabase/server";
 import { expenseSchema, ExpenseStats } from "@/types/expense";
 import { revalidatePath } from "next/cache";
+import { assertSupabaseMutationAllowed } from "@/lib/guard/env-guard";
 
 export async function createExpense(formData: { title: string; amount: number }) {
+  const guard = assertSupabaseMutationAllowed();
+  if (!guard.allowed) {
+    return {
+      success: false,
+      message: guard.reason,
+    };
+  }
+
   const validatedFields = expenseSchema.safeParse(formData);
 
   if (!validatedFields.success) {
@@ -47,6 +56,14 @@ export async function updateExpense(
   id: number,
   formData: { title: string; amount: number }
 ) {
+  const guard = assertSupabaseMutationAllowed();
+  if (!guard.allowed) {
+    return {
+      success: false,
+      message: guard.reason,
+    };
+  }
+
   const validatedFields = expenseSchema.safeParse(formData);
 
   if (!validatedFields.success) {
@@ -76,6 +93,14 @@ export async function updateExpense(
 }
 
 export async function deleteExpense(id: number) {
+  const guard = assertSupabaseMutationAllowed();
+  if (!guard.allowed) {
+    return {
+      success: false,
+      message: guard.reason,
+    };
+  }
+
   const supabase = await createClient();
 
   const { error } = await supabase.from("expenses").delete().eq("id", id);
