@@ -21,6 +21,7 @@ yarn-error.log*
 
 # local environment variables (SANGAT PENTING: Mencegah kebocoran Supabase Key!)
 .env*.local
+.env.sandbox.local
 .env
 .env.production
 
@@ -30,6 +31,12 @@ yarn-error.log*
 # typescript declaration cache
 *.tsbuildinfo
 next-env.d.ts
+
+# backups and sensitive exports
+/backup/
+/backups/
+*.csv
+/.tmp/
 
 # IDE / Editor configuration
 .idea/
