@@ -3,7 +3,8 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Expense, ExpenseStats } from "@/types/expense";
-import { fetchExpenseStats } from "@/app/actions";
+import { ExpenseRepository } from "@/lib/repository/types";
+import { SupabaseExpenseRepository } from "@/lib/repository/supabase-expense-repository";
 import Header from "@/components/header";
 import SummaryCard from "@/components/summary-card";
 import ExpenseForm from "@/components/expense-form";
@@ -13,7 +14,11 @@ import DeleteExpenseModal from "@/components/delete-expense-modal";
 import BottomTotal from "@/components/bottom-total";
 import { Wallet, Loader2 } from "lucide-react";
 
-export default function Home() {
+interface HomeProps {
+  repository?: ExpenseRepository;
+}
+
+export default function Home({ repository: customRepository }: HomeProps = {}) {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [stats, setStats] = useState<ExpenseStats>({
     today_total: 0,
@@ -28,30 +33,33 @@ export default function Home() {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
-  // Memoize Singleton Supabase Client agar tidak dibuat ulang tiap render
+  // Repository abstraction: disuntikkan lewat prop atau fallback ke Supabase default
+  const repository = useMemo(
+    () => customRepository ?? new SupabaseExpenseRepository(),
+    [customRepository]
+  );
+
+  // Singleton Supabase Client untuk Realtime
   const supabase = useMemo(() => createClient(), []);
 
-  // Parallel Fetching + Race Condition Guard
+  // Fetching berbasis repository abstraksi
   const loadData = useCallback(async () => {
     let isCurrent = true;
 
     try {
-      // Eksekusi Parallel Fetching untuk memangkas Network Latency
-      const [historyResponse, statsData] = await Promise.all([
-        supabase
-          .from("expenses")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        fetchExpenseStats(),
+      const [historyResponse, statsResponse] = await Promise.all([
+        repository.list({ limit: 100 }),
+        repository.getStats(),
       ]);
 
       if (!isCurrent) return;
 
-      if (historyResponse.data) {
+      if (historyResponse.ok && historyResponse.data) {
         setExpenses(historyResponse.data);
       }
-      setStats(statsData);
+      if (statsResponse.ok && statsResponse.data) {
+        setStats(statsResponse.data);
+      }
     } catch (err) {
       console.error("Failed to sync application data:", err);
     } finally {
@@ -63,7 +71,7 @@ export default function Home() {
     return () => {
       isCurrent = false;
     };
-  }, [supabase]);
+  }, [repository]);
 
   // Realtime Subscription Management
   useEffect(() => {
@@ -75,22 +83,28 @@ export default function Home() {
 
     runLoad();
 
-    const channel = supabase
-      .channel("realtime_expenses")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "expenses" },
-        () => {
-          loadData();
-        }
-      )
-      .subscribe();
+    if (!customRepository) {
+      const channel = supabase
+        .channel("realtime_expenses")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "expenses" },
+          () => {
+            loadData();
+          }
+        )
+        .subscribe();
+
+      return () => {
+        if (cleanupLoadData) cleanupLoadData();
+        supabase.removeChannel(channel);
+      };
+    }
 
     return () => {
       if (cleanupLoadData) cleanupLoadData();
-      supabase.removeChannel(channel);
     };
-  }, [supabase, loadData]);
+  }, [supabase, loadData, customRepository]);
 
   const handleEditClick = (expense: Expense) => {
     setSelectedExpense(expense);
@@ -107,7 +121,7 @@ export default function Home() {
       <Header />
 
       <main className="px-5 py-4 space-y-6 flex-1 max-w-[480px] mx-auto w-full">
-        {/* Summary Card berbasis RPC Aggregation WIB */}
+        {/* Summary Card berbasis Aggregation */}
         <SummaryCard stats={stats} />
 
         {/* Form Input Expense */}
@@ -148,10 +162,10 @@ export default function Home() {
         </section>
       </main>
 
-      {/* Realtime Bottom Total */}
+      {/* Bottom Total */}
       <BottomTotal grandTotal={stats.grand_total} />
 
-      {/* Premium Edit & Delete Modals */}
+      {/* Edit & Delete Modals */}
       <EditExpenseModal
         expense={selectedExpense}
         isOpen={isEditOpen}
