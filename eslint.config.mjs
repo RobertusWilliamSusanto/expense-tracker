@@ -37,6 +37,23 @@ const eslintConfig = [
       ],
     },
   },
+  {
+    files: ["src/app/dev-demo/**/*.{js,ts,jsx,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@supabase/*", "@/lib/supabase/*"],
+              message:
+                "Dev-demo route must never import Supabase modules.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

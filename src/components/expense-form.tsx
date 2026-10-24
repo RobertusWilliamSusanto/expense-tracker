@@ -105,7 +105,7 @@ export default function ExpenseForm({ onSuccess, repository }: ExpenseFormProps)
               Pilih Cepat Kategori
             </label>
             <CategoryCarousel
-              onSelect={handleSelectCategory}
+              onSelectCategory={handleSelectCategory}
               selectedCategory={selectedTitle}
             />
           </div>
