@@ -39,8 +39,11 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
     [customRepository]
   );
 
-  // Singleton Supabase Client untuk Realtime
-  const supabase = useMemo(() => createClient(), []);
+  // Singleton Supabase Client HANYA dibuat bila tidak ada customRepository (mode owner)
+  const supabase = useMemo(
+    () => (!customRepository ? createClient() : null),
+    [customRepository]
+  );
 
   // Fetching berbasis repository abstraksi
   const loadData = useCallback(async () => {
@@ -73,7 +76,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
     };
   }, [repository]);
 
-  // Realtime Subscription Management
+  // Realtime Subscription Management (hanya aktif pada mode owner default)
   useEffect(() => {
     let cleanupLoadData: (() => void) | undefined;
 
@@ -83,7 +86,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
 
     runLoad();
 
-    if (!customRepository) {
+    if (!customRepository && supabase) {
       const channel = supabase
         .channel("realtime_expenses")
         .on(
@@ -125,7 +128,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
         <SummaryCard stats={stats} />
 
         {/* Form Input Expense */}
-        <ExpenseForm onSuccess={loadData} />
+        <ExpenseForm onSuccess={loadData} repository={repository} />
 
         {/* Transaction History Section */}
         <section className="space-y-3">
@@ -171,6 +174,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         onSuccess={loadData}
+        repository={repository}
       />
 
       <DeleteExpenseModal
@@ -178,6 +182,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
         isOpen={isDeleteOpen}
         onClose={() => setIsDeleteOpen(false)}
         onSuccess={loadData}
+        repository={repository}
       />
     </div>
   );

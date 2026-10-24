@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Expense } from "@/types/expense";
+import { ExpenseRepository } from "@/lib/repository/types";
 import { updateExpense } from "@/app/actions";
 import { X, Loader2, Check } from "lucide-react";
 import { getCategoryEmoji } from "@/lib/utils";
@@ -11,6 +12,7 @@ interface EditExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  repository?: ExpenseRepository;
 }
 
 export default function EditExpenseModal({
@@ -18,6 +20,7 @@ export default function EditExpenseModal({
   isOpen,
   onClose,
   onSuccess,
+  repository,
 }: EditExpenseModalProps) {
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState<number | "">("");
@@ -44,18 +47,34 @@ export default function EditExpenseModal({
     setIsSubmitting(true);
     setErrorMsg(null);
 
-    const res = await updateExpense(expense.id, {
-      title,
-      amount: Number(amount),
-    });
+    if (repository) {
+      const res = await repository.update(expense.id, {
+        title,
+        amount: Number(amount),
+      });
 
-    setIsSubmitting(false);
+      setIsSubmitting(false);
 
-    if (res.success) {
-      onSuccess();
-      onClose();
+      if (res.ok) {
+        onSuccess();
+        onClose();
+      } else {
+        setErrorMsg(res.code || "Gagal memperbarui pengeluaran");
+      }
     } else {
-      setErrorMsg(res.message || "Gagal memperbarui pengeluaran");
+      const res = await updateExpense(expense.id, {
+        title,
+        amount: Number(amount),
+      });
+
+      setIsSubmitting(false);
+
+      if (res.success) {
+        onSuccess();
+        onClose();
+      } else {
+        setErrorMsg(res.message || "Gagal memperbarui pengeluaran");
+      }
     }
   };
 
@@ -69,75 +88,78 @@ export default function EditExpenseModal({
             <h3 className="text-base font-bold text-white">Edit Transaksi</h3>
           </div>
           <button
-            type="button"
             onClick={onClose}
-            className="p-1 rounded-xl text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+            className="rounded-xl p-1 text-gray-400 hover:bg-gray-800 hover:text-white transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Error Alert */}
-        {errorMsg && (
-          <div className="p-3 rounded-xl bg-red-950/50 border border-red-800 text-xs text-red-300">
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Form Input */}
+        {/* Modal Body */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="rounded-2xl bg-gray-800/50 p-3.5 border border-gray-700/60 focus-within:border-gray-500 transition-all">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
+          {errorMsg && (
+            <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-2xl text-rose-400 text-xs">
+              {errorMsg}
+            </div>
+          )}
+
+          <div>
+            <label className="text-xs font-semibold text-gray-400 mb-1.5 block">
               Nama Pengeluaran
             </label>
             <input
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-transparent text-sm font-semibold text-white outline-none mt-1"
-              placeholder="Contoh: Makan siang"
-              required
+              placeholder="Contoh: Kopi Kenangan"
+              className="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-2xl px-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-all duration-200"
             />
           </div>
 
-          <div className="rounded-2xl bg-gray-800/50 p-3.5 border border-gray-700/60 focus-within:border-gray-500 transition-all">
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
-              Nominal
+          <div>
+            <label className="text-xs font-semibold text-gray-400 mb-1.5 block">
+              Nominal (Rp)
             </label>
-            <div className="flex items-center gap-1.5 mt-1">
-              <span className="text-xl font-black text-white">Rp</span>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-semibold">
+                Rp
+              </span>
               <input
                 type="number"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value === "" ? "" : Number(e.target.value))}
-                className="w-full bg-transparent text-xl font-black text-white outline-none"
+                onChange={(e) =>
+                  setAmount(e.target.value === "" ? "" : Number(e.target.value))
+                }
                 placeholder="0"
-                required
+                className="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-2xl pl-12 pr-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-all duration-200"
               />
             </div>
           </div>
 
-          {/* Action Buttons */}
-          <div className="flex items-center gap-2 pt-2">
+          {/* Modal Actions */}
+          <div className="flex gap-3 pt-2">
             <button
               type="button"
               onClick={onClose}
               disabled={isSubmitting}
-              className="w-1/2 h-11 rounded-xl bg-gray-800 text-xs font-bold text-gray-300 hover:bg-gray-700 transition-colors"
+              className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 font-semibold py-3 px-4 rounded-2xl transition-all duration-200 text-sm"
             >
               Batal
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-1/2 h-11 rounded-xl bg-white text-xs font-bold text-gray-900 hover:bg-gray-100 flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+              className="flex-1 bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-bold py-3 px-4 rounded-2xl transition-all duration-200 flex items-center justify-center gap-1.5 text-sm shadow-lg shadow-emerald-500/20 active:scale-[0.99]"
             >
               {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-gray-950" />
+                  <span>Menyimpan...</span>
+                </>
               ) : (
                 <>
-                  <Check className="w-4 h-4" />
-                  <span>Simpan</span>
+                  <Check className="w-4 h-4 stroke-[2.5]" />
+                  <span>Perbarui</span>
                 </>
               )}
             </button>
