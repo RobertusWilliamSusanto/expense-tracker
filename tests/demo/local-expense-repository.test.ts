@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   LocalExpenseRepository,
-  DEMO_STORAGE_KEY,
   FICTITIOUS_DEMO_SEED,
   FICTITIOUS_TITLE_ALLOWLIST,
   MAX_DEMO_ITEMS,
