@@ -1,6 +1,6 @@
 # Dokumen Desain Teknis: Pivot ke Plan Lite (Mode Ganda)
 
-> **Status:** AUDIT & DESAIN (Revisi Fase A: R1–R9, R11, R12)  
+> **Status:** AUDIT & DESAIN (Revisi Fase A: R1–R12 Lengkap & Kebijakan Indeks P1.6)  
 > **Target Cabang:** `feat/supabase-auth-lite`  
 > **Prinsip Utama:** Single URL, Dual Mode (Demo Lokal vs Owner Riil), Zero Trust, Biaya Rp0 (Free Tier).
 
@@ -25,7 +25,7 @@ Aplikasi BetPay beralih dari engine autentikasi kustom mandiri ke **Supabase Aut
 ## 2. R1: Fungsi Statistik `get_expense_stats`
 
 ### 2.1. Integritas Logika Asli
-Fungsi `public.get_expense_stats()` **DILARANG ditulis ulang dari nol**. Definisi asli dan logika query dipertahankan sesuai hasil introspeksi produksi (Query 6 pada `docs/prod-schema-introspection.sql`).
+Fungsi `public.get_expense_stats()` **DILARANG ditulis ulang dari nol**. Definisi asli dan logika query dipertahankan sesuai hasil introspeksi produksi (`docs/prod-schema-introspection.sql` dan `docs/prod-schema-introspection-onepaste.sql`).
 
 Migrasi pada Langkah L5 hanya mengubah atribut keamanan dan hak akses:
 - Menjadikan fungsi beroperasi sebagai `SECURITY INVOKER` (menghormati RLS tabel `expenses` untuk user yang sedang memanggil).
@@ -42,6 +42,7 @@ interface ExpenseStats {
   today_total: number;
   this_week_total: number;
   this_month_total: number;
+  grand_total: number;
 }
 ```
 
@@ -127,9 +128,9 @@ Middleware bertindak sebagai gerbang optimasi penyegaran token. Penegakan keaman
 Jika token sesi kedaluwarsa atau penyegaran token gagal:
 - **DILARANG berpindah diam-diam ke Mode Demo**.  
   *Justifikasi*: Jika pemilik sedang mencatat pengeluaran dan sesinya habis, degradasi diam-diam ke mode demo akan menyebabkan data baru tersimpan di localStorage lokal browser dan pemilik mengira datanya telah tersimpan di cloud Supabase.
-- **UX Wajib**: Tampilkan modal atau banner peringatan jelas:
+- **UX Wajib**: Tampilkan modal atau dialog peringatan jelas:
   > *"Sesi Anda telah berakhir. Silakan login kembali untuk melanjutkan sinkronisasi data Anda."*  
-  Menyediakan tombol interaktif untuk membuka form login kembali.
+  Menyediakan tombol interaktif untuk membuka form login kembali tanpa menghapus state formulir yang belum tersimpan jika memungkinkan.
 
 ---
 
@@ -160,15 +161,18 @@ Pada Langkah L5 (setelah hasil introspeksi ditempel oleh pengguna):
 
 ---
 
-## 6. R5: Integritas Server Actions
+## 6. R5: Integritas Server Actions & Guard `getUser()`
 
 Setiap Server Action (`createExpenseAction`, `updateExpenseAction`, `deleteExpenseAction`, `fetchExpenseStats`):
 1. Menginisialisasi klien Supabase SSR server-side.
-2. Memanggil `const { data: { user }, error } = await supabase.auth.getUser()`.
-3. Jika `error || !user`, Server Action langsung mengembalikan respons penolakan standar tanpa membocorkan stack trace:
+2. Memanggil penjaga otentikasi:
    ```typescript
-   return { ok: false, code: 'UNAUTHORIZED' };
+   const { data: { user }, error } = await supabase.auth.getUser();
+   if (error || !user) {
+     return { ok: false, code: 'UNAUTHORIZED', message: 'Akses ditolak: sesi pemilik tidak valid.' };
+   }
    ```
+3. Menolak peran `anon` dengan pesan error generik tanpa membocorkan trace internal.
 4. Pada operasi INSERT: `user_id` diisi secara otomatis oleh database (`DEFAULT auth.uid()`) atau secara eksplisit dari `user.id`. Keduanya akan diuji pada tes integrasi sandbox.
 
 ---
@@ -205,21 +209,21 @@ curl -I -H "Cookie: sb-access-token=dummy_token" http://localhost:3000/
 
 ## 8. R7: Evaluasi Supabase Realtime
 
-### 8.1. Rekomendasi: Hapus Realtime
-Direkomendasikan agar fitur **Supabase Realtime DIHAPUS** dari aplikasi BetPay.
+### 8.1. Keputusan Arsitektur: Hapus Realtime
+Diputuskan bahwa fitur **Supabase Realtime DIHAPUS** dari aplikasi BetPay.
 - **Justifikasi**:
-  1. BetPay adalah aplikasi personal (*single-user*). Tidak ada kolaborasi multi-user *real-time* yang membutuhkan sinkronisasi instan antar perangkat secara terus-menerus.
+  1. BetPay adalah aplikasi personal (*single-user*). Tidak ada kebutuhan kolaborasi multi-user *real-time* antar perangkat secara terus-menerus.
   2. Menghilangkan koneksi WebSocket permanen yang menghabiskan kuota Supabase Free tier (koneksi simultan dan kuota pesan).
-  3. Mengurangi beban baterai dan data pada perangkat mobile klien.
+  3. Mengurangi konsumsi baterai dan lalu lintas data pada perangkat klien.
   4. Menghilangkan potensi *attack surface* kebocoran data melalui saluran Realtime.
-- **Pola Pengganti**: Menggunakan *refetch* lokal atau pemanggilan `revalidatePath('/')` sesudah mutasi data selesai dilakukan.
+- **Pola Pengganti**: Menggunakan *refetch* lokal atau pemanggilan `revalidatePath('/')` sesudah mutasi data berhasil diselesaikan.
 
 ### 8.2. Penyesuaian Skema L5
-Jika tabel `public.expenses` saat ini terdaftar pada publikasi `supabase_realtime`, skrip migrasi L5 akan mencabutnya:
+Jika tabel `public.expenses` saat ini terdaftar pada publikasi `supabase_realtime`, skrip migrasi L5 mencabutnya:
 ```sql
 ALTER PUBLICATION supabase_realtime DROP TABLE public.expenses;
 ```
-*Catatan*: Jika di kemudian hari Realtime tetap dipertahankan, wajib dibuktikan di sandbox bahwa koneksi anonim menerima 0 events (termasuk payload `id` pada event `DELETE`).
+*Catatan*: Jika suatu saat Realtime tetap dipertahankan, wajib dibuktikan di sandbox bahwa koneksi anonim menerima 0 events (termasuk payload `id` pada event `DELETE`).
 
 ---
 
@@ -254,10 +258,19 @@ Header CSP dipertahankan dan diperketat pada `next.config.ts`:
 
 ---
 
-## 11. R11: Koreksi Tabel Perbandingan & Analisis Kelemahan Tersisa
+## 11. R10: Penyiapan Lingkungan Sandbox Wajib
 
-### 11.1. Koreksi Tabel Perbandingan Arsitektur
-Tabel perbandingan pada dokumen sebelumnya dikoreksi: Rencana lama (Custom Auth mandiri) secara konsep juga dapat dipadukan dengan mode demo. Perbedaan sebenarnya terletak pada kompleksitas pemeliharaan dan batas tanggung jawab keamanan.
+Seluruh pengujian migrasi skema dan integrasi L3–L5 wajib dieksekusi terhadap lingkungan sandbox terisolasi:
+1. Menggunakan proyek Supabase kedua gratis (`dev-sandbox`).
+2. Panduan operasional lengkap, seed data fiktif, dan konfigurasi lingkungan didokumentasikan secara terpisah pada [`docs/dev-sandbox-setup.md`](file:///d:/expense-tracker/docs/dev-sandbox-setup.md).
+3. Produksi tidak disentuh sampai rilis final terverifikasi lulus seluruh runbook pengujian.
+
+---
+
+## 12. R11: Koreksi Tabel Perbandingan & Analisis Kelemahan Tersisa
+
+### 12.1. Koreksi Tabel Perbandingan Arsitektur
+Tabel perbandingan dikoreksi: Rencana lama (Custom Auth mandiri) secara konsep juga dapat dipadukan dengan mode demo. Perbedaan sebenarnya terletak pada kompleksitas pemeliharaan dan batas tanggung jawab keamanan.
 
 | Parameter | Plan Lama (Custom Auth Mandiri) | Plan Baru (Plan Lite: Supabase Auth Resmi) |
 | :--- | :--- | :--- |
@@ -267,7 +280,7 @@ Tabel perbandingan pada dokumen sebelumnya dikoreksi: Rencana lama (Custom Auth 
 | **Biaya Infrastruktur** | Rp0 | **Rp0** (Free Tier Supabase & Vercel) |
 | **Ketergantungan Eksternal** | Rendah (hanya Postgres) | Menengah (bergantung pada ketersediaan Supabase Auth) |
 
-### 11.2. Analisis Kelemahan yang Tersisa (Jujur & Transparan)
+### 12.2. Analisis Kelemahan yang Tersisa (Jujur & Transparan)
 1. **Ketergantungan Eksternal**: Jika layanan Supabase Auth mengalami *outage*, pemilik tidak dapat login untuk mengelola data riil (meskipun pengunjung tetap dapat menggunakan mode demo lokal).
 2. **Batasan Kuota Free Tier**: Supabase Free Tier memiliki batas 50.000 Monthly Active Users (MAU) dan 500 MB kapasitas database, serta proyek akan mengalami *pause* otomatis jika tidak ada aktivitas selama 7 hari berturut-turut.
 3. **Ketiadaan Idle Timeout Native**: Sesi pemilik di perangkat publik tetap aktif selama refresh token valid, kecuali pemilik melakukan logout secara eksplisit.
@@ -275,24 +288,28 @@ Tabel perbandingan pada dokumen sebelumnya dikoreksi: Rencana lama (Custom Auth 
 
 ---
 
-## 12. R12: Catatan Praktis, Lingkungan, & Dashboard
+## 13. R12: Catatan Praktis, Lingkungan, & Dashboard
 
 1. **Isolasi Cabang**: Seluruh pekerjaan dikembangkan pada cabang bersih `feat/supabase-auth-lite` yang dibuat langsung dari `main`.
 2. **Daftar Berkas KEEP**:
-   Berkas-berkas infrastruktur yang dipertahankan diambil secara selektif menggunakan perintah:
-   `git checkout feat/auth-hardening -- <berkas>`
-   - `public/robots.txt`
-   - `.gitignore`
-   - `.node-version`
-   - `next.config.ts` (security headers)
-   - `.github/workflows/ci.yml`
-   - `vitest.config.mts`
-   - `docs/PROJECT_STATE.md`
-   - Modifikasi `src/app/layout.tsx` (metadata robots)
-   - Dependensi yang tertambal (`zod@4.6.6`, `vitest@4.1.12`, `postcss` override) tanpa paket kripto kustom.
+   Berkas-berkas infrastruktur yang dipertahankan diambil secara selektif menggunakan perintah `git checkout feat/auth-hardening -- <berkas>`.
 3. **Penjelasan Kegagalan Commit Pertama**:
    Kegagalan perintah `git add ... && git commit ...` sebelumnya (exit code 1) disebabkan oleh sintaksis shell Windows PowerShell 5.1 yang tidak mendukung operator `&&`. Parser PowerShell menghentikan perintah dengan galat:
    `The token '&&' is not a valid statement separator in this version.`  
    Solusi: Menggunakan tanda pemisah titik koma (`;`) atau mengeksekusi perintah pada baris terpisah.
 4. **Peringatan UI Dashboard Supabase**:
    Nama menu, tombol, dan tata letak pada dashboard web Supabase dapat diperbarui sewaktu-waktu oleh penyedia layanan (*"nama menu bisa berbeda"*). Panduan operasional harus merujuk pada konsep fungsional (misalnya: menu Users pada bagian Authentication).
+
+---
+
+## 14. Kebijakan Indeks & Visibilitas Portofolio (P1.6)
+
+1. **Status Indeks Saat Ini**:
+   Pertahankan status `noindex` global pada seluruh aplikasi:
+   - Berkas [`public/robots.txt`](file:///d:/expense-tracker/public/robots.txt) menetapkan `User-agent: * Disallow: /`.
+   - Header respons HTTP menetapkan `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet`.
+   - Metadata layout Next.js (`src/app/layout.tsx`) menetapkan `robots: { index: false, follow: false, nocache: true }`.
+2. **Akses Portofolio**:
+   Mode demo pengunjung tidak diindeks oleh mesin pencari publik (Google, Bing, dll). Portofolio, evaluator, dan penguji mengakses aplikasi secara eksklusif melalui tautan langsung (*direct link*).
+3. **Fleksibilitas Masa Depan**:
+   Kebijakan indeks dapat dibuka kembali di kemudian hari secara bertahap setelah pengerasan otentikasi mode owner dan isolasi mode demo terbukti stabil di lingkungan produksi.
