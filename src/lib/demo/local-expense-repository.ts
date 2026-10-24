@@ -1,38 +1,55 @@
+import { z } from "zod";
 import { Expense, ExpenseStats, expenseSchema } from "@/types/expense";
 import { ExpenseRepository, RepoResult } from "@/lib/repository/types";
 
 export const DEMO_STORAGE_KEY = "betpay_demo_expenses_v1";
+export const MAX_DEMO_ITEMS = 200;
+
+export const FICTITIOUS_TITLE_ALLOWLIST = [
+  "Kopi Susu Gula Aren (Demo)",
+  "Makan Siang Soto Ayam (Demo)",
+  "Bensin Motor Pertalite (Demo)",
+  "Buku Tulis Catatan (Demo)",
+] as const;
 
 export const FICTITIOUS_DEMO_SEED: readonly Expense[] = Object.freeze([
   {
     id: 1,
-    title: "Kopi Susu Gula Aren (Demo)",
+    title: FICTITIOUS_TITLE_ALLOWLIST[0],
     amount: 22000,
     created_at: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
     user_id: "demo-user",
   },
   {
     id: 2,
-    title: "Makan Siang Soto Ayam (Demo)",
+    title: FICTITIOUS_TITLE_ALLOWLIST[1],
     amount: 35000,
     created_at: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
     user_id: "demo-user",
   },
   {
     id: 3,
-    title: "Bensin Motor Pertalite (Demo)",
+    title: FICTITIOUS_TITLE_ALLOWLIST[2],
     amount: 50000,
     created_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 2).toISOString(),
     user_id: "demo-user",
   },
   {
     id: 4,
-    title: "Buku Tulis Catatan (Demo)",
+    title: FICTITIOUS_TITLE_ALLOWLIST[3],
     amount: 18000,
     created_at: new Date(Date.now() - 1000 * 60 * 60 * 24 * 10).toISOString(),
     user_id: "demo-user",
   },
 ]);
+
+const storedExpenseSchema = z.object({
+  id: z.number().int().positive(),
+  title: z.string().min(1).max(100),
+  amount: z.number().positive(),
+  created_at: z.string().min(1),
+  user_id: z.string().optional().nullable(),
+});
 
 function getWibDate(date: Date) {
   const wibTime = date.getTime() + 7 * 60 * 60 * 1000;
@@ -63,30 +80,55 @@ export class LocalExpenseRepository implements ExpenseRepository {
     }
 
     try {
-      const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+      const raw = window.localStorage.getItem("betpay_demo_expenses_v1");
       if (!raw) {
         const seed = FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
-        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(seed));
+        this.safeSetStorage(seed);
         return seed;
       }
+
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed;
+
+      // Batasan jumlah array > 200 ditolak dan direset ke seed
+      if (!Array.isArray(parsed) || parsed.length > MAX_DEMO_ITEMS) {
+        const seed = FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
+        this.safeSetStorage(seed);
+        return seed;
       }
-      return FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
+
+      // Validasi skema setiap item dengan zod
+      const validatedItems: Expense[] = [];
+      for (const item of parsed) {
+        const result = storedExpenseSchema.safeParse(item);
+        if (!result.success) {
+          // Data rusak / skema salah ditemukan -> reset ke seed
+          const seed = FICTITIOUS_DEMO_SEED.map((s) => ({ ...s }));
+          this.safeSetStorage(seed);
+          return seed;
+        }
+        validatedItems.push(result.data as Expense);
+      }
+
+      return validatedItems;
     } catch {
-      return FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
+      const seed = FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
+      this.safeSetStorage(seed);
+      return seed;
+    }
+  }
+
+  private safeSetStorage(items: Expense[]): void {
+    if (this.isStorageAvailable()) {
+      try {
+        window.localStorage.setItem("betpay_demo_expenses_v1", JSON.stringify(items));
+      } catch {
+        // Kuota penuh atau storage diblokir; jangan crash, biarkan memoryStore berjalan
+      }
     }
   }
 
   private saveToStorage(): void {
-    if (this.isStorageAvailable()) {
-      try {
-        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(this.memoryStore));
-      } catch {
-        // Abaikan kegagalan penulisan quota exceeded atau akses privat
-      }
-    }
+    this.safeSetStorage(this.memoryStore);
   }
 
   async list(options?: { limit?: number }): Promise<RepoResult<Expense[]>> {
@@ -221,8 +263,8 @@ export class LocalExpenseRepository implements ExpenseRepository {
     this.memoryStore = FICTITIOUS_DEMO_SEED.map((item) => ({ ...item }));
     if (this.isStorageAvailable()) {
       try {
-        window.localStorage.removeItem(DEMO_STORAGE_KEY);
-        window.localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(this.memoryStore));
+        window.localStorage.removeItem("betpay_demo_expenses_v1");
+        this.safeSetStorage(this.memoryStore);
       } catch {
         // Abaikan
       }
