@@ -17,7 +17,6 @@ export async function updateSession(request: NextRequest) {
   // Terapkan header anti-cache pada rute "/" untuk memastikan mode ganda (demo/owner) selalu dievaluasi segar (R6)
   if (request.nextUrl.pathname === "/") {
     supabaseResponse.headers.set("Cache-Control", "private, no-store, must-revalidate");
-    supabaseResponse.headers.set("Vary", "Cookie");
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;

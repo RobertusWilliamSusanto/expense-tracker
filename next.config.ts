@@ -10,10 +10,6 @@ const nextConfig: NextConfig = {
             key: "Cache-Control",
             value: "private, no-store, must-revalidate",
           },
-          {
-            key: "Vary",
-            value: "Cookie",
-          },
         ],
       },
       {

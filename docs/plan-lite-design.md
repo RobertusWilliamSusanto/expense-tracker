@@ -196,24 +196,23 @@ Pada `src/app/page.tsx`:
 ```typescript
 export const dynamic = 'force-dynamic';
 ```
-Halaman utama `/` beroperasi sebagai Server Component asinkron yang mengevaluasi `supabase.auth.getUser()`. Jika pengguna terautentikasi ditemukan, server merender `<OwnerTracker />`; jika tidak (atau saat terjadi kesalahan jaringan), server merender `<DemoTracker />`.
+Halaman utama `/` beroperasi sebagai Server Component asinkron yang mengevaluasi `supabase.auth.getUser()`. Jika pengguna terautentikasi ditemukan, server merender `<OwnerTracker />`; jika tidak (atau saat terjadi kesalahan jaringan), server merender mode demo.
 
-Untuk memastikan respon mode ganda selalu dievaluasi segar oleh browser dan CDN edge tanpa menyajikan cache usang mode yang salah, header anti-cache ditetapkan pada rute `/` di `next.config.ts` dan `src/lib/supabase/middleware.ts`:
+Header anti-cache ditetapkan pada rute `/` di `next.config.ts` dan `src/lib/supabase/middleware.ts`:
 ```http
 Cache-Control: private, no-store, must-revalidate
-Vary: Cookie
 ```
 
-### 7.3. Prosedur Verifikasi dengan `curl`
-Pengujian perilaku caching dapat dibuktikan dengan perintah:
-```bash
-# 1. Request Pengunjung (Anonim)
-curl -I http://localhost:3000/
-# Verifikasi: Memuat header 'Vary: Cookie'
+> [!NOTE]
+> **Status Vary Header (PENDING DECISION)**:  
+> Persyaratan R6 dipenuhi lewat `Cache-Control: private, no-store, must-revalidate`. Header `Vary: Cookie` tidak dapat dipasang secara andal pada halaman dinamis Next.js 15.5.28 (bukti: output header nyata pada runtime produksi membuktikan Next.js menimpa header `Vary` dengan flight headers internal: `rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding`). Dampak praktis bagi keamanan dan caching bernilai rendah karena `no-store` secara tegas melarang browser dan CDN menyimpan respons apa pun dalam cache. Status: **PENDING DECISION**.
 
-# 2. Request Pemilik (Dengan Cookie Sesi)
-curl -I -H "Cookie: sb-access-token=dummy_token" http://localhost:3000/
-# Verifikasi: Memuat header 'Cache-Control: private, no-store' dan 'Vary: Cookie'
+### 7.3. Prosedur Verifikasi
+Pengujian perilaku caching dapat dibuktikan dengan memeriksa header respons:
+```bash
+# Request ke root
+curl -I http://localhost:3510/
+# Verifikasi: Memuat header 'Cache-Control: private, no-store, must-revalidate'
 ```
 
 ---
