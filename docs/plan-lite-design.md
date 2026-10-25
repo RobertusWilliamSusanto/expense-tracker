@@ -47,6 +47,11 @@ interface ExpenseStats {
 ```
 
 ### 2.3. Penanganan Timezone WIB (Konversi Ganda `AT TIME ZONE`)
+
+> [!NOTE]
+> **STATUS: HIPOTESIS TEKNIS**  
+> Konversi ganda `AT TIME ZONE 'Asia/Jakarta'` di bawah ini berstatus **HIPOTESIS**. Kebenaran kebutuhan konversi ini wajib diverifikasi terhadap definisi asli fungsi `public.get_expense_stats()` dari hasil introspeksi produksi (`docs/prod-schema-introspection-onepaste.sql`). Dilarang menulis ulang fungsi SQL sebelum definisi produksi asli diperiksa.
+
 Jika di masa depan fungsi perlu dimodifikasi, batas waktu hari/minggu/bulan dihitung dalam zona waktu WIB (`Asia/Jakarta`) dengan konversi ganda wajib.
 
 #### Analisis Masalah Timezone:
@@ -228,6 +233,13 @@ ALTER PUBLICATION supabase_realtime DROP TABLE public.expenses;
 ---
 
 ## 9. R8: Keamanan Sesi & Penilaian Realistis Supabase Free Tier
+
+> [!IMPORTANT]
+> **STATUS: PENDING DECISION (Menunggu Keputusan Pemilik)**  
+> Terdapat dua opsi implementasi jalur login dengan trade-off yang saling berlawanan:
+> - **Opsi A (Browser SDK)**: Rate limiting terisolasi per IP pengguna asli (tidak ada risiko lockout Vercel), namun token terbaca JS.
+> - **Opsi B (Server Action)**: Perlindungan XSS maksimal via cookie HttpOnly, namun membawa risiko Supabase rate limit pada shared IP Vercel.  
+> Analisis mendalam dan perbandingan terverifikasi tercantum pada memo terpisah: [`docs/decision-login-path.md`](file:///d:/expense-tracker/docs/decision-login-path.md). Kode login tidak akan diubah sebelum keputusan pemilik ditetapkan.
 
 ### 9.1. Evaluasi Batasan Sesi Supabase Free Tier
 - **Ketiadaan Idle Session Timeout Native**: Pada Supabase paket gratis (*Free Tier*), fitur *idle session timeout* bawaan server tidak tersedia (hanya didukung pada tier enterprise/custom). Token JWT akses berlaku selama 1 jam, dan refresh token dapat diperbarui secara otomatis selama berbulan-bulan.
