@@ -26,12 +26,14 @@
 ### 2.1. Rate Limit Supabase Auth Sign-In
 - **Dihitung per apa**: Dihitung per **alamat IP (IP address)** yang melakukan permintaan ke endpoint operasi autentikasi Supabase Auth (`/auth/v1/*`).
 - **Algoritma**: **Token Bucket**.
-- **Angka Kapasitas (Burst)**: Maksimum **30 requests** per IP untuk sebagian besar endpoint operasi autentikasi. Ini memungkinkan penanganan lonjakan singkat (*traffic spike*) hingga 30 request sekaligus selama bucket belum kosong. (Pengecualian: *anonymous sign-ins* di mana kapasitas bucket sama dengan batas per jam yang dikonfigurasi).
+- **Angka Kuota & Satuan Waktu Sign-in Password**:
+  - Endpoint Token (`/auth/v1/token`): Default **150 requests per 5 menit**, dengan kapasitas burst hingga **30 requests** per alamat IP. Batasan ini mencakup grant password, refresh token, ID token, dan PKCE.
+  - Endpoint Sign-ups dan Sign-ins (`/auth/v1/signup`, `/auth/v1/recover`, `/auth/v1/otp`, `/auth/v1/user`): Default **30 requests per 5 menit**, dengan kapasitas burst hingga **30 requests** per alamat IP.
 - **Satuan Waktu & Laju Pengisian Ulang (Refill Rate)**: Token diisi ulang secara kontinu pada kecepatan yang ditentukan oleh kuota rate limit yang dikonfigurasi (misal via Supabase Management API `PATCH /v1/projects/{ref}/config/auth` atau Dashboard). Jika bucket kosong, setiap permintaan yang melampaui laju pengisian ulang akan ditolak dengan kode status **`HTTP 429 Too Many Requests`**.
-- **Email Rate Limit Bawaan**: Maksimum **2 email per jam** untuk built-in provider pengiriman email (konfirmasi dan pemulihan password) pada Supabase Free Tier.
+- **Email Rate Limit Bawaan**: Maksimum **2 email per jam** (dihitung per **Project**) untuk built-in provider pengiriman email (konfirmasi dan pemulihan password) pada Supabase Free Tier.
 - **Sumber Dokumentasi Resmi & Parafrase**:
-  [`https://supabase.com/docs/guides/auth/rate-limits`](https://supabase.com/docs/guides/auth/rate-limits) `[TERVERIFIKASI]`.
-  *Parafrase*: "Dokumentasi Supabase Auth menyatakan bahwa operasi endpoint dibatasi per alamat IP menggunakan algoritma token bucket dengan kapasitas burst default 30 request dan mengembalikan HTTP 429 ketika token habis."
+  [`https://supabase.com/docs/guides/auth/rate-limits`](https://supabase.com/docs/guides/auth/rate-limits) `[TERVERIFIKASI]`.  
+  *Parafrase*: "Dokumentasi Supabase Auth menyatakan bahwa permintaan token password pada endpoint `/auth/v1/token` dibatasi default 150 request per 5 menit dengan kapasitas burst 30 request yang dihitung per alamat IP menggunakan algoritma token bucket."
 - **Koreksi**: Istilah spekulatif *"NAT Gateway shared"* pada draft L2c sebelumnya dicabut karena tidak berdasar dokumen resmi. Fakta teknis yang benar adalah Vercel Serverless Function menggunakan IP egress dinamis dari AWS Lambda infrastructure.
 
 ### 2.2. Karakteristik IP Egress Vercel Functions
