@@ -4,6 +4,65 @@ import { createClient } from "@/lib/supabase/server";
 import { expenseSchema, ExpenseStats } from "@/types/expense";
 import { revalidatePath } from "next/cache";
 import { assertSupabaseMutationAllowed } from "@/lib/guard/env-guard";
+import { z } from "zod";
+
+const loginSchema = z.object({
+  email: z.string().trim().email("Format email tidak valid"),
+  password: z.string().min(1, "Password wajib diisi"),
+});
+
+export async function loginAction(formData: {
+  email: string;
+  password: string;
+}): Promise<{ ok: boolean; code?: string; message?: string }> {
+  const validated = loginSchema.safeParse(formData);
+  if (!validated.success) {
+    return {
+      ok: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email atau password salah",
+    };
+  }
+
+  const { email, password } = validated.data;
+  const supabase = await createClient();
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email,
+    password,
+  });
+
+  if (error) {
+    const isRateLimited =
+      error.status === 429 ||
+      error.code === "over_request_rate_limit" ||
+      error.message?.toLowerCase().includes("rate limit");
+
+    if (isRateLimited) {
+      return {
+        ok: false,
+        code: "RATE_LIMITED",
+        message: "Terlalu banyak percobaan, coba lagi beberapa menit lagi.",
+      };
+    }
+
+    return {
+      ok: false,
+      code: "INVALID_CREDENTIALS",
+      message: "Email atau password salah",
+    };
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+export async function logoutAction(): Promise<{ ok: boolean }> {
+  const supabase = await createClient();
+  await supabase.auth.signOut({ scope: "global" });
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
 
 export async function createExpense(formData: { title: string; amount: number }) {
   const guard = assertSupabaseMutationAllowed();
