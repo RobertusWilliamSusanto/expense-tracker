@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import { Expense } from "@/types/expense";
 import { ExpenseRepository } from "@/lib/repository/types";
-import { updateExpense } from "@/app/actions";
 import { X, Loader2, Check } from "lucide-react";
 import { getCategoryEmoji } from "@/lib/utils";
 
@@ -12,7 +11,8 @@ interface EditExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  repository?: ExpenseRepository;
+  repository: ExpenseRepository;
+  onUnauthorized?: () => void;
 }
 
 export default function EditExpenseModal({
@@ -21,6 +21,7 @@ export default function EditExpenseModal({
   onClose,
   onSuccess,
   repository,
+  onUnauthorized,
 }: EditExpenseModalProps) {
   const [title, setTitle] = useState("");
   const [amount, setAmount] = useState<number | "">("");
@@ -47,34 +48,23 @@ export default function EditExpenseModal({
     setIsSubmitting(true);
     setErrorMsg(null);
 
-    if (repository) {
-      const res = await repository.update(expense.id, {
-        title,
-        amount: Number(amount),
-      });
+    const res = await repository.update(expense.id, {
+      title,
+      amount: Number(amount),
+    });
 
-      setIsSubmitting(false);
+    setIsSubmitting(false);
 
-      if (res.ok) {
-        onSuccess();
-        onClose();
-      } else {
-        setErrorMsg(res.code || "Gagal memperbarui pengeluaran");
-      }
+    if (res.ok) {
+      onSuccess();
+      onClose();
     } else {
-      const res = await updateExpense(expense.id, {
-        title,
-        amount: Number(amount),
-      });
-
-      setIsSubmitting(false);
-
-      if (res.success) {
-        onSuccess();
+      if (res.code === "UNAUTHORIZED" && onUnauthorized) {
         onClose();
-      } else {
-        setErrorMsg(res.message || "Gagal memperbarui pengeluaran");
+        onUnauthorized();
+        return;
       }
+      setErrorMsg(res.code || "Gagal memperbarui pengeluaran");
     }
   };
 

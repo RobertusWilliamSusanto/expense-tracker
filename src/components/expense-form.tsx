@@ -5,16 +5,16 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { expenseSchema, ExpenseFormData } from "@/types/expense";
 import { ExpenseRepository } from "@/lib/repository/types";
-import { createExpense } from "@/app/actions";
 import CategoryCarousel from "@/components/category-carousel";
 import { Loader2, Plus } from "lucide-react";
 
 interface ExpenseFormProps {
   onSuccess?: () => void;
-  repository?: ExpenseRepository;
+  repository: ExpenseRepository;
+  onUnauthorized?: () => void;
 }
 
-export default function ExpenseForm({ onSuccess, repository }: ExpenseFormProps) {
+export default function ExpenseForm({ onSuccess, repository, onUnauthorized }: ExpenseFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -46,20 +46,14 @@ export default function ExpenseForm({ onSuccess, repository }: ExpenseFormProps)
   const onSubmit = async (data: ExpenseFormData) => {
     setServerError(null);
 
-    if (repository) {
-      const result = await repository.create(data);
-      if (!result.ok) {
-        setServerError(result.code || "Gagal menyimpan pengeluaran. Silakan coba beberapa saat lagi.");
+    const result = await repository.create(data);
+    if (!result.ok) {
+      if (result.code === "UNAUTHORIZED" && onUnauthorized) {
+        onUnauthorized();
         return;
       }
-    } else {
-      const result = await createExpense(data);
-      if (!result.success) {
-        if (result.message) {
-          setServerError(result.message);
-        }
-        return;
-      }
+      setServerError(result.code || "Gagal menyimpan pengeluaran. Silakan coba beberapa saat lagi.");
+      return;
     }
 
     reset();

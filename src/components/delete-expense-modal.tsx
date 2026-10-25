@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Expense } from "@/types/expense";
 import { ExpenseRepository } from "@/lib/repository/types";
-import { deleteExpense } from "@/app/actions";
 import { Trash2, Loader2, AlertTriangle } from "lucide-react";
 
 interface DeleteExpenseModalProps {
@@ -11,7 +10,8 @@ interface DeleteExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
-  repository?: ExpenseRepository;
+  repository: ExpenseRepository;
+  onUnauthorized?: () => void;
 }
 
 export default function DeleteExpenseModal({
@@ -20,6 +20,7 @@ export default function DeleteExpenseModal({
   onClose,
   onSuccess,
   repository,
+  onUnauthorized,
 }: DeleteExpenseModalProps) {
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -28,26 +29,19 @@ export default function DeleteExpenseModal({
   const handleDelete = async () => {
     setIsDeleting(true);
 
-    if (repository) {
-      const res = await repository.delete(expense.id);
-      setIsDeleting(false);
+    const res = await repository.delete(expense.id);
+    setIsDeleting(false);
 
-      if (res.ok) {
-        onSuccess();
-        onClose();
-      } else {
-        alert(res.code || "Gagal menghapus data");
-      }
+    if (res.ok) {
+      onSuccess();
+      onClose();
     } else {
-      const res = await deleteExpense(expense.id);
-      setIsDeleting(false);
-
-      if (res.success) {
-        onSuccess();
+      if (res.code === "UNAUTHORIZED" && onUnauthorized) {
         onClose();
-      } else {
-        alert(res.message || "Gagal menghapus data");
+        onUnauthorized();
+        return;
       }
+      alert(res.code || "Gagal menghapus data");
     }
   };
 

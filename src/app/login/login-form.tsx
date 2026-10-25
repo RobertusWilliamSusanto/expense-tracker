@@ -28,7 +28,7 @@ export default function LoginForm() {
           return;
         }
 
-        router.push("/");
+        router.replace("/");
         router.refresh();
       } catch {
         setErrorMessage("Terjadi kesalahan. Silakan coba beberapa saat lagi.");
