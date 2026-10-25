@@ -46,6 +46,8 @@ describe("L3a: Middleware Session Update", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("x-session-status")).toBeNull();
+    expect(res.headers.get("cache-control")).toBe("private, no-store, must-revalidate");
+    expect(res.headers.get("vary")).toBe("Cookie");
     expect(getUserSpy).not.toHaveBeenCalled();
   });
 

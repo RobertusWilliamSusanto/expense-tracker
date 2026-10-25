@@ -108,8 +108,8 @@ export default function ExpenseTrackerView({
   };
 
   const handleResetDemo = async () => {
-    if ("resetDemo" in repository && typeof (repository as { resetDemo?: () => Promise<void> }).resetDemo === "function") {
-      await (repository as { resetDemo: () => Promise<void> }).resetDemo();
+    if (typeof repository.resetDemo === "function") {
+      await repository.resetDemo();
     }
     window.location.reload();
   };

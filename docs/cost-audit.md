@@ -58,6 +58,21 @@ Berikut adalah klasifikasi resmi antara klaim yang terverifikasi dokumentasi vs 
 - **Kepatuhan BetPay**: Karena BetPay adalah pelacak pengeluaran keuangan pribadi untuk pemilik tunggal tanpa proses transaksi moneter pengunjung atau monetisasi iklan, penggunaannya **100% mematuhi syarat lisensi Hobby non-komersial**.
 - **Sumber Dokumentasi Resmi**: [`https://vercel.com/legal/terms`](https://vercel.com/legal/terms) & [`https://vercel.com/docs/limits/fair-use-guidelines`](https://vercel.com/docs/limits/fair-use-guidelines) `[TERVERIFIKASI]`.
 
+### (d) Dampak Kuota Serverless & Middleware Invocations Vercel (Mode Ganda & Dynamic Rendering R6)
+- **Ketentuan Resmi Vercel Hobby**:
+  - Edge Middleware Invocations: **1.000.000 invocations gratis / bulan** (`https://vercel.com/docs/pricing`).
+  - Serverless Function Executions: **100.000 invocations gratis / bulan** (`https://vercel.com/docs/pricing`).
+- **Dampak Per Kunjungan ke Rute `/`**:
+  - Karena rute `/` menggunakan evaluasi Server Component (`export const dynamic = 'force-dynamic'`) untuk menentukan mode demo vs pemilik secara dinamis berdasarkan cookie autentikasi:
+    - Setiap 1 kali request ke `/` mengonsumsi:
+      1. **1 Middleware Invocation** (menjalankan `src/middleware.ts` untuk sinkronisasi token dan menetapkan header anti-cache `private, no-store, must-revalidate`).
+      2. **1 Serverless Function Invocation** (menjalankan Server Component `src/app/page.tsx` untuk mengevaluasi `supabase.auth.getUser()`).
+- **Analisis Kebutuhan BetPay**:
+  - Dengan perkiraan 1 orang pemilik + pengunjung demo wajar (misal 500-1.000 kunjungan per bulan):
+    - Middleware: ~1.000 / 1.000.000 (0.10% kuota bulanan).
+    - Serverless Function: ~1.000 / 100.000 (1.00% kuota bulanan).
+  - Kesimpulan: Penggunaan berada jauh di bawah ambang batas gratis Vercel Hobby, biaya tetap **Rp0 (100% Gratis)**.
+
 ### (d) Kuota Menit CI GitHub Actions (Repositori Private vs Public)
 - **Repositori Public**: Penggunaan GitHub Actions pada repositori publik bersifat **100% gratis tanpa batas kuota menit** pada runner standar GitHub-hosted.
 - **Repositori Private**: Pengguna akun GitHub Free dibatasi kuota **2.000 menit per bulan** untuk runner Linux (1x multiplier).

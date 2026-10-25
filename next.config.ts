@@ -4,6 +4,19 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "private, no-store, must-revalidate",
+          },
+          {
+            key: "Vary",
+            value: "Cookie",
+          },
+        ],
+      },
+      {
         source: "/:path*",
         headers: [
           {
