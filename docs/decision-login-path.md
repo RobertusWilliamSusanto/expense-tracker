@@ -1,47 +1,65 @@
-# Memo Keputusan Arsitektur: Jalur Login (Browser vs Server Action)
+# Memo Keputusan Arsitektur: Jalur Login (Opsi A vs Opsi B1 vs Opsi B2)
 
 > **Status:** PENDING DECISION (Menunggu Keputusan Pemilik)  
-> **Tujuan:** Menganalisis trade-off keamanan, rate limiting, kompleksitas, CSP, dan kuota paket gratis antara login browser vs Server Action.  
-> **Batasan:** HANYA MEMO. Dilarang mengubah kode implementasi login sebelum keputusan disetujui.
+> **Tujuan:** Evaluasi komprehensif 3 opsi arsitektur login, trade-off keamanan (XSS), perilaku rate limit, dampak pada mode ganda dan L4, estimasi file yang berubah, dan kuota gratis.  
+> **Batasan Keras:** HANYA DOKUMEN/MEMO. Dilarang mengubah kode implementasi login sebelum keputusan disetujui pemilik.
 
 ---
 
-## 1. Tabel Perbandingan Jalur Login
+## 1. Tabel Evaluasi 3 Opsi Arsitektur Login
 
-| Parameter | Opsi A: Login Langsung dari Browser (`createBrowserClient`) | Opsi B: Login via Server Action (`@supabase/ssr`) |
-| :--- | :--- | :--- |
-| **Perlindungan XSS** | **Rendah**: Token JWT (access & refresh) disimpan pada `document.cookie` / `localStorage` non-HttpOnly sehingga terbaca oleh JavaScript browser. Jika terjadi celah XSS, token dapat dicuri. `[TERVERIFIKASI: Supabase Docs - Storage options in @supabase/ssr]` | **Tinggi**: Token disimpan di cookies dengan atribut `HttpOnly`, `Secure`, `SameSite=Lax`. Skrip JavaScript berbahaya tidak dapat membaca token langsung via `document.cookie`. `[TERVERIFIKASI: Next.js Docs - Cookies API]` |
-| **Visibilitas IP Klien ke Supabase** | **Asli (End-User IP)**: Request HTTP POST langsung dikirim dari browser klien ke endpoint `https://<project-id>.supabase.co/auth/v1/token?grant_type=password`. Supabase Auth melihat IP publik pengguna sebenarnya. `[TERVERIFIKASI: Supabase Docs - Architecture]` | **Tergantung Egress Vercel**: Request dikirim ke Server Action Next.js, lalu Serverless Function Vercel memanggil Supabase Auth REST API. Supabase Auth menerima koneksi TCP dari IP egress serverless Vercel (AWS NAT Gateway). `[TERVERIFIKASI: Vercel Docs - Serverless Functions IP Addresses]` |
-| **Dampak Rate Limit Supabase Auth** | **Terisolasi per Pengunjung**: Limit bawaan Supabase Free Tier (30 request per menit per IP untuk password) dihitung per IP masing-masing pengguna. Penyerang brute-force dari IP lain tidak mengunci IP pemilik. `[TERVERIFIKASI: Supabase Docs - Auth Rate Limits]` | **Risiko Lockout Terpusat**: Jika Supabase Auth menghitung limit berdasarkan IP sumber TCP (IP egress Vercel) dan Vercel egress IP dipakai bersama atau dihantam brute-force, IP Vercel tersebut dapat terkena HTTP 429 Too Many Requests, berisiko mengunci pemilik sah. `[TERVERIFIKASI: Supabase Docs - "Auth Rate Limits apply to the IP address making the request to Supabase Auth"]` |
-| **Forwarding IP Pengunjung (`x-forwarded-for`)** | Tidak relevan karena koneksi langsung dari browser. | Membutuhkan Server Action secara manual meneruskan header `x-forwarded-for: clientIp` ke Supabase Auth SDK. Apakah Supabase Auth GoTrue menghormati header ini dari klien non-trusted proxy? `[TIDAK TERBUKTI: Dokumentasi Supabase tidak menjamin GoTrue menghormati x-forwarded-for dari API route kustom tanpa konfigurasi reverse proxy khusus]`. |
-| **Kompleksitas Kode** | **Rendah**: Cukup memanggil `supabase.auth.signInWithPassword({ email, password })` di sisi klien. Pengelolaan sesi ditangani otomatis oleh SDK. `[TERVERIFIKASI: Kode & Supabase JS SDK Docs]` | **Sedang**: Membutuhkan Server Action, adaptor cookie `@supabase/ssr` (`getAll`, `setAll`), penanganan cookie chunking (jika sesi > 4KB), dan revalidasi rute. `[TERVERIFIKASI: Next.js & @supabase/ssr Docs]` |
-| **Kebutuhan CSP (Content Security Policy)** | **Wajib `connect-src`**: Browser wajib diizinkan menghubungi `https://*.supabase.co` pada header CSP. `[TERVERIFIKASI: W3C CSP Specification]` | **Minimal**: Browser hanya berkomunikasi dengan domain sendiri (`'self'`). Header `connect-src` ke Supabase tidak dibutuhkan untuk login, meski tetap dibutuhkan jika ada query Supabase langsung di klien. `[TERVERIFIKASI: W3C CSP Specification]` |
-| **Dampak Kuota Vercel (Paket Gratis)** | **0 Invocation**: Request login berjalan di browser klien langsung ke Supabase, mengonsumsi 0 pemanggilan serverless Vercel. `[TERVERIFIKASI: Vercel Pricing & Limits]` | **1 Invocation per Percobaan**: Setiap klik login memicu 1 Serverless Function invocation. Untuk aplikasi personal 1 pengguna (~10 login/bulan), dampaknya dapat diabaikan terhadap kuota 100.000 requests/bulan Vercel Hobby. `[TERVERIFIKASI: Vercel Hobby Limits]` |
-| **Dampak Kuota Supabase (Paket Gratis)** | 1 API Request per percobaan login ke Supabase Auth (Free Tier: 50.000 MAU gratis). `[TERVERIFIKASI: Supabase Pricing]` | 1 API Request per percobaan login ke Supabase Auth (sama persis). `[TERVERIFIKASI: Supabase Pricing]` |
-
----
-
-## 2. Analisis & Evaluasi Risiko
-
-### Risiko Utama Opsi A (Browser Login)
-- **Celah Pencurian Sesi via XSS**: Karena aplikasi BetPay menggunakan Tailwind CSS yang saat ini membutuhkan `unsafe-inline` pada CSP style-src (meskipun script-src dibatasi), jika celah injeksi HTML/JS terjadi pada antarmuka, token akses dapat dicuri dari cookie non-HttpOnly browser.
-
-### Risiko Utama Opsi B (Server Action Login)
-- **Celah Rate-Limit Lockout Terpusat**: Seluruh login melalui Server Action dieksekusi dari IP server Vercel di region yang sama (misal `sin1` atau `iad1`). Jika ada pihak luar yang melakukan spamming / brute-force pada formulir login publik, endpoint Supabase Auth akan memblokir IP Vercel tersebut dengan status HTTP 429. Akibatnya, pemilik sah dari browser-nya pun akan gagal login karena perantara Vercel terblokir oleh Supabase.
+| Parameter / Dimensi | Opsi A: Login & Sesi Browser (`createBrowserClient`) | Opsi B1: Server Action + DEFAULT `@supabase/ssr` (`httpOnly: false`) | Opsi B2: Server Action + Forced `HttpOnly: true` + Server Read/Write |
+| :--- | :--- | :--- | :--- |
+| **Deskripsi Arsitektur** | Login dieksekusi di browser via `supabase.auth.signInWithPassword`. Token sesi dikelola oleh SDK browser di cookie non-HttpOnly. Query `list()` dan `stats` tetap dieksekusi dari browser via `createBrowserClient`. | Login dieksekusi via Server Action Next.js. Cookie sesi ditulis memakai konfigurasi DEFAULT `@supabase/ssr` (`httpOnly: false`). Token sesi dapat dibaca oleh browser via `documentCookieGetAll()`, sehingga `createBrowserClient` di browser tetap mengenali sesi untuk `list()`. | Login dieksekusi via Server Action dengan cookie dipaksa `HttpOnly: true`. Seluruh pembacaan data owner (`list`, `stats`) DIPINDAHKAN ke server (`app/page.tsx` menjadi Server Component). Browser client tidak pernah memegang token sesi. |
+| **Proteksi XSS** `[TERBUKTI Grup A]` | **Rendah**: Token JWT disimpan di cookie/storage non-HttpOnly. Skrip JavaScript berbahaya dapat membaca token via `document.cookie`. | **Rendah**: Berdasarkan kode `node_modules/@supabase/ssr/src/utils/constants.ts:6`, `DEFAULT_COOKIE_OPTIONS.httpOnly` adalah `false`. Token tetap ditulis ke `document.cookie` agar browser client dapat membaca sesi. Risiko pencurian token via XSS setara dengan Opsi A. | **Tinggi**: Cookie sesi disetel `HttpOnly: true`. JavaScript browser sama sekali tidak dapat membaca nilai token (`document.cookie` mengabaikan cookie HttpOnly sesuai RFC 6265 §4.1.2.6). Token terlindung dari pencurian skrip XSS. |
+| **Perilaku Rate Limit Supabase Auth** `[TERVERIFIKASI Docs]` | **Terisolasi per IP Pengguna**: Endpoint `POST /auth/v1/token?grant_type=password` dihubungi langsung dari browser klien. Rate limit token bucket Supabase (kapasitas burst default 30 request) dihitung per IP publik pengunjung. Brute-force oleh penyerang dari IP lain tidak menguras token bucket pemilik. `[TERVERIFIKASI: https://supabase.com/docs/guides/auth/rate-limits]` | **Risiko Lockout Terpusat**: Login dipanggil melalui Server Action Vercel. Supabase Auth menerima request dari IP outbound Vercel Function (pool dinamis AWS Lambda). Jika terjadi brute-force masif pada form login melalui Server Action, IP Vercel tersebut dapat terkena HTTP 429 Too Many Requests dari Supabase. `[TERVERIFIKASI: https://vercel.com/docs/security/secure-compute#static-ips]` | **Risiko Lockout Terpusat (Sama dengan B1)**: Endpoint login tetap dipanggil via Server Action Vercel dengan risiko HTTP 429 yang sama pada IP Vercel. Namun query data read (`list`/`stats`) menggunakan `getUser()` berbasis JWT yang sudah didapat, bukan endpoint sign-in. |
+| **File yang Harus Berubah** | 1. `src/components/login-dialog.tsx` (panggil `supabase.auth.signInWithPassword` langsung)<br>2. `src/lib/repository/supabase-expense-repository.ts` (tetap)<br>3. `src/app/page.tsx` (tetap Client Component)<br>4. `src/middleware.ts` (opsional)<br>5. Test UI login | 1. `src/app/actions.ts` (action `login(formData)`)<br>2. `src/lib/supabase/server.ts` (helper `createServerClient` dengan cookies store)<br>3. `src/middleware.ts` (refresh session `updateSession`)<br>4. `src/components/login-dialog.tsx` (form action)<br>5. `src/app/page.tsx` (tetap Client Component)<br>6. Test unit server actions & middleware | 1. `src/app/page.tsx` (DIUBAH TOTAL dari Client Component menjadi Server Component async yang memanggil `getUser()` dan fetch data di server)<br>2. `src/lib/repository/supabase-expense-repository.ts` (metode `list()` di client dihapus/dinonaktifkan karena `createBrowserClient` tidak memiliki token; pembacaan beralih ke Server Action / Server Component)<br>3. `src/app/actions.ts` (action `login`, `fetchExpensesList`, mutasi via action + `revalidatePath`)<br>4. `src/lib/supabase/server.ts` (konfigurasi cookie dengan `httpOnly: true`)<br>5. `src/middleware.ts` (wajib)<br>6. `src/components/login-dialog.tsx`<br>7. Test page, repository, dan action UI |
+| **Dampak ke Mode Ganda & L4** | **Sangat Mulus**: State auth ditangani langsung oleh `supabase.auth.onAuthStateChange` di klien. Jika `user === null` -> `LocalExpenseRepository` (demo). Jika `user !== null` -> `SupabaseExpenseRepository` (owner). Arsitektur L2 yang ada dapat dipertahankan 100%. | **Mulus**: Server Action menyetel cookie non-HttpOnly, halaman revalidasi, `onAuthStateChange` di browser mendeteksi token dari cookie dan beralih ke mode owner. | **Kompleks**: Keputusan mode ganda harus berpindah ke server (`app/page.tsx` Server Component). Jika server mendeteksi user login -> render server-driven owner view. Jika tidak ada user -> render client-side demo view. Transisi login/logout membutuhkan navigasi router / server revalidation penuh. |
+| **Kompleksitas Implementasi** | **Rendah**: Pola standar SDK Supabase Client-Side. | **Sedang**: Membutuhkan Server Action, sinkronisasi cookie Next.js `cookies()`, dan middleware session refresh. | **Tinggi**: Memecah arsitektur `page.tsx` menjadi Server Component + Client Islands, merombak abstraksi repository untuk read server-side, serta mengelola sinkronisasi optimistik di UI. |
+| **Dampak Kuota Paket Gratis** `[TERVERIFIKASI Docs]` | **Paling Hemat**: 0 pemanggilan Vercel Serverless Function untuk login dan pembacaan `list()`/`stats` (langsung browser ke Supabase REST API). Hanya mutasi (create/update/delete) yang menggunakan Server Action. | **Hemat**: 1 Vercel Function invocation per percobaan login. Pembacaan `list()` dan `stats` tetap 0 Vercel invocation (langsung dari browser). | **Lebih Boros Invocation**: 1 invocation per login + SETIAP kali halaman `/` dimuat/di-refresh oleh pemilik, memicu 1 Serverless Function invocation Vercel untuk membaca data di server. (Namun untuk 1 pengguna, tetap jauh di bawah kuota 100.000 requests/bulan Vercel Hobby). |
+| **Dampak ke Test yang Ada** | **Nol (0 test rusak)**: Semua unit test yang ada (`env-guard.test.ts`, `local-expense-repository.test.ts`, `fake-repository.test.ts`) tetap valid 100%. | **Nol (0 test rusak)**: Test yang ada tetap valid; hanya perlu menambah test untuk action login dan middleware. | **Tinggi**: Memerlukan pembaruan signifikan pada struktur pengujian integrasi UI halaman `Home` karena konversi ke async Server Component. |
 
 ---
 
-## 3. Rekomendasi Teknis
+## 2. Koreksi & Klarifikasi Temuan Penting
 
-1. **Rekomendasi Utama (Jangka Pendek / L3-L4)**:
-   Gunakan **Opsi B (Server Action dengan `@supabase/ssr`)** KARENA:
-   - Aplikasi ini berkarakter *single-owner private tracker*. URL tidak dipublikasikan secara masif dan dilindungi tag `noindex` global.
-   - Perlindungan terhadap pencurian token sesi (HttpOnly) memberikan jaminan keamanan data riil pengeluaran yang jauh lebih tinggi.
-   - Kuota Vercel Hobby (100.000 invocation) sangat melimpah untuk 1 pengguna.
-2. **Mitigasi Risiko Lockout**:
-   - Jika Server Action mengalami HTTP 429 dari Supabase Auth, sediakan mekanisme darurat (*emergency bypass / login langsung*) di mana pemilik dapat mengakses halaman login alternatif berbasis browser jika diperlukan.
-   - Alternatif: Tambahkan proteksi Turnstile / CAPTCHA gratis di depan form login jika rute login terbuka untuk publik.
+### 2.1. Rate Limit Supabase Auth Sign-In
+- **Mekanisme**: Supabase Auth (GoTrue) menerapkan algoritma **Token Bucket** untuk endpoint yang dibatasi berdasarkan alamat IP (`POST /auth/v1/token?grant_type=password`).
+- **Kapasitas Burst Default**: Kapasitas bucket default adalah **30 requests** per IP. Setelah bucket kosong, request akan ditolak dengan status **`HTTP 429 Too Many Requests`** sampai token terisi kembali secara berkala sesuai *refill rate*.
+- **Email Rate Limit**: Limit bawaan untuk pengiriman email (konfirmasi/reset) adalah **2 email per jam** pada provider email default Supabase Free Tier.
+- **Sumber Dokumentasi Resmi**: [`https://supabase.com/docs/guides/auth/rate-limits`](https://supabase.com/docs/guides/auth/rate-limits) `[TERVERIFIKASI]`.
+- **Koreksi**: Istilah spekulatif *"NAT Gateway shared"* pada draft L2c sebelumnya dicabut karena tidak berdasar dokumen resmi. Fakta teknis yang benar adalah Vercel Serverless Function menggunakan IP egress dinamis dari AWS Lambda infrastructure.
+
+### 2.2. Karakteristik IP Egress Vercel Functions
+- **Sifat IP Outbound**: Vercel Serverless Functions **TIDAK memiliki IP outbound (egress) statis secara default**. Seluruh lalu lintas keluar berasal dari kolam IP dinamis infrastruktur cloud penyedia (AWS Lambda) di region fungsi tersebut dieksekusi.
+- **Ketersediaan IP Statis**: Fitur IP Egress Statis (Dedicated/Shared NAT Gateway) hanya tersedia pada paket berbayar **Vercel Pro** dan **Enterprise** melalui fitur *Secure Compute / Static IPs*. Pada paket Vercel Hobby (Free), IP egress sepenuhnya dinamis.
+- **Sumber Dokumentasi Resmi**: [`https://vercel.com/docs/security/secure-compute#static-ips`](https://vercel.com/docs/security/secure-compute#static-ips) `[TERVERIFIKASI]`.
+
+### 2.3. Mitigasi Lockout Pemilik yang Gratis dan Terbukti
+Jika pemilik terkunci akibat kesalahan memasukkan kata sandi berturut-turut atau limit IP:
+1. **Reset via Supabase Dashboard (100% Gratis, Tanpa SQL)**:
+   Pemilik dapat membuka **Supabase Dashboard > Authentication > Users**, memilih akun pemilik, lalu memilih opsi **"Send password recovery"** atau mengedit kata sandi secara langsung melalui antarmuka web dashboard. Tindakan ini sepenuhnya gratis dan langsung memulihkan akses tanpa menyentuh tabel via SQL.
+2. **Pemulihan Otomatis Token Bucket**:
+   Karena rate limit berbasis *token bucket*, pemilik cukup menunggu jeda waktu singkat (*idle time*) hingga token terisi kembali secara otomatis, tanpa memerlukan intervensi manual.
+3. **Akses Dashboard Independen dari Vercel**:
+   Dashboard Supabase diakses langsung via browser pemilik, sehingga pemblokiran IP egress Vercel (jika terjadi) sama sekali tidak mempengaruhi kemampuan pemilik mengelola akun di dashboard Supabase. `[TERVERIFIKASI: Supabase Platform Documentation]`
+
+---
+
+## 3. Rekomendasi Teknis & Status
+
+### Rekomendasi: Opsi B1 (atau Opsi A jika Pemilik Mengutamakan Kesederhanaan)
+- **Mengapa B1 Direkomendasikan sebagai Jalan Tengah**:
+  - Menyediakan titik kendali Server Action di mana validasi, logging audit, atau proteksi tambahan (misal Turnstile) dapat dipasang di masa depan.
+  - Mempertahankan arsitektur Client Component dan `createBrowserClient` yang sudah matang di L2 tanpa merombak `page.tsx` dan `SupabaseExpenseRepository`.
+  - Bebas dari kompleksitas refactoring Server Component masif yang dituntut oleh Opsi B2.
+- **Mengapa Opsi A adalah Alternatif Sangat Kuat**:
+  - Memberikan perlindungan alami terhadap risiko lockout Vercel (karena rate limit dihitung per IP browser pemilik).
+  - 0 Vercel invocation untuk login dan read.
+  - Kode paling ringkas dan paling sedikit potensi bug.
+- **Catatan tentang Opsi B2**:
+  - Meskipun Opsi B2 memberikan proteksi XSS murni (`HttpOnly: true`), tingkat kerumitan refaktor sangat tinggi untuk aplikasi personal *single-owner*. Jika pemilik menghendaki proteksi XSS absolut, Opsi B2 adalah satu-satunya jalur yang memenuhi syarat tersebut.
 
 > [!IMPORTANT]
-> **Keputusan Akhir Berada di Tangan Pemilik**:  
-> Dokumen ini berstatus usulan. Kode implementasi login belum dibuat dan tidak akan diubah pada fase L2c ini.
+> **STATUS: PENDING DECISION (Menunggu Jawaban Pemilik)**  
+> Tidak ada kode login atau rute otentikasi yang diubah pada fase L2d ini. Pekerjaan berhenti menunggu pilihan pemilik antara **Opsi A**, **Opsi B1**, atau **Opsi B2**.

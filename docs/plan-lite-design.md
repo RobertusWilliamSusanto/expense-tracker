@@ -236,10 +236,11 @@ ALTER PUBLICATION supabase_realtime DROP TABLE public.expenses;
 
 > [!IMPORTANT]
 > **STATUS: PENDING DECISION (Menunggu Keputusan Pemilik)**  
-> Terdapat dua opsi implementasi jalur login dengan trade-off yang saling berlawanan:
-> - **Opsi A (Browser SDK)**: Rate limiting terisolasi per IP pengguna asli (tidak ada risiko lockout Vercel), namun token terbaca JS.
-> - **Opsi B (Server Action)**: Perlindungan XSS maksimal via cookie HttpOnly, namun membawa risiko Supabase rate limit pada shared IP Vercel.  
-> Analisis mendalam dan perbandingan terverifikasi tercantum pada memo terpisah: [`docs/decision-login-path.md`](file:///d:/expense-tracker/docs/decision-login-path.md). Kode login tidak akan diubah sebelum keputusan pemilik ditetapkan.
+> Terdapat tiga opsi implementasi jalur login dengan trade-off arsitektur:
+> - **Opsi A (Browser SDK)**: Rate limiting terisolasi per IP pengguna asli (tidak ada risiko lockout Vercel), 0 Vercel invocation, namun token tersimpan non-HttpOnly.
+> - **Opsi B1 (Server Action + Default `@supabase/ssr`)**: Login via Server Action, cookie default non-HttpOnly, mempertahankan `createBrowserClient` di browser untuk pembacaan list/stats, namun proteksi XSS setara Opsi A.
+> - **Opsi B2 (Server Action + Forced HttpOnly + Server Read/Write)**: Proteksi XSS tinggi via cookie `HttpOnly: true`, namun membutuhkan refaktor total `app/page.tsx` menjadi Server Component dan pemindahan pembacaan data ke server.  
+> Analisis mendalam, bukti kode internal, dan perbandingan terverifikasi tercantum pada memo: [`docs/decision-login-path.md`](file:///d:/expense-tracker/docs/decision-login-path.md). Kode login tidak akan diubah sebelum keputusan pemilik ditetapkan.
 
 ### 9.1. Evaluasi Batasan Sesi Supabase Free Tier
 - **Ketiadaan Idle Session Timeout Native**: Pada Supabase paket gratis (*Free Tier*), fitur *idle session timeout* bawaan server tidak tersedia (hanya didukung pada tier enterprise/custom). Token JWT akses berlaku selama 1 jam, dan refresh token dapat diperbarui secara otomatis selama berbulan-bulan.
