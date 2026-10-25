@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { createClient } from "@/lib/supabase/client";
 import { Expense, ExpenseStats } from "@/types/expense";
 import { ExpenseRepository } from "@/lib/repository/types";
 import { SupabaseExpenseRepository } from "@/lib/repository/supabase-expense-repository";
@@ -39,13 +38,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
     [customRepository]
   );
 
-  // Singleton Supabase Client HANYA dibuat bila tidak ada customRepository (mode owner)
-  const supabase = useMemo(
-    () => (!customRepository ? createClient() : null),
-    [customRepository]
-  );
-
-  // Fetching berbasis repository abstraksi
+  // Fetching data dan statistik melalui repository
   const loadData = useCallback(async () => {
     let isCurrent = true;
 
@@ -76,7 +69,7 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
     };
   }, [repository]);
 
-  // Realtime Subscription Management (hanya aktif pada mode owner default)
+  // Inisialisasi pemuatan data awal (data selanjutnya disegarkan via loadData di onSuccess)
   useEffect(() => {
     let cleanupLoadData: (() => void) | undefined;
 
@@ -86,28 +79,10 @@ export default function Home({ repository: customRepository }: HomeProps = {}) {
 
     runLoad();
 
-    if (!customRepository && supabase) {
-      const channel = supabase
-        .channel("realtime_expenses")
-        .on(
-          "postgres_changes",
-          { event: "*", schema: "public", table: "expenses" },
-          () => {
-            loadData();
-          }
-        )
-        .subscribe();
-
-      return () => {
-        if (cleanupLoadData) cleanupLoadData();
-        supabase.removeChannel(channel);
-      };
-    }
-
     return () => {
       if (cleanupLoadData) cleanupLoadData();
     };
-  }, [supabase, loadData, customRepository]);
+  }, [loadData]);
 
   const handleEditClick = (expense: Expense) => {
     setSelectedExpense(expense);
