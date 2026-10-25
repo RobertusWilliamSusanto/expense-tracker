@@ -137,6 +137,20 @@ Jika token sesi kedaluwarsa atau penyegaran token gagal:
   > *"Sesi Anda telah berakhir. Silakan login kembali untuk melanjutkan sinkronisasi data Anda."*  
   Menyediakan tombol interaktif untuk membuka form login kembali tanpa menghapus state formulir yang belum tersimpan jika memungkinkan.
 
+### 4.4. Analisis Biaya Panggilan Auth & Bukti Isolasi Bundle (L4b)
+1. **Ketiadaan Konsumsi Kuota Auth untuk Pengunjung Demo**:
+   - `src/lib/supabase/middleware.ts` melakukan short-circuit jika tidak ada cookie auth (tanpa memanggil `getUser()`).
+   - Berdasarkan kode sumber `node_modules/@supabase/auth-js/src/GoTrueClient.ts:3238-3240`, `getUser()` tanpa access token langsung mengembalikan `AuthSessionMissingError` dalam memori tanpa mengeksekusi request jaringan HTTP (`_request` dilewati).
+   - Kesimpulan terbukti: Pengunjung demo mengonsumsi **0 kuota Supabase Auth**.
+2. **Frekuensi Panggilan Auth per Request Pemilik**:
+   - Pada setiap request pemilik terautentikasi ke rute `/`, terjadi **2 panggilan Auth**:
+     1. Panggilan `supabase.auth.getUser()` di `src/middleware.ts` (memverifikasi dan memperbarui token sesi).
+     2. Panggilan `supabase.auth.getUser()` di Server Component `src/app/page.tsx` (memastikan otorisasi sebelum merender `OwnerTracker`).
+   - Pola ini mematuhi standar *defense-in-depth* resmi Supabase SSR tanpa redundansi mutasi.
+3. **Status Isolasi Bundle**:
+   - Logika data demo (`LocalExpenseRepository`) diisolasi ke chunk terpisah yang memuat `betpay_demo_expenses_v1` tanpa ketergantungan modul Supabase.
+   - Pemuatan `OwnerTracker` pada `page.tsx` menggunakan dynamic `await import("@/components/owner-tracker")` sehingga kode owner hanya dieksekusi saat otentikasi berhasil.
+
 ---
 
 ## 5. R4: Penegakan Skema Nyata & Anti-Silent Bypass
