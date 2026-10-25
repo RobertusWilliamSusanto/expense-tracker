@@ -192,11 +192,13 @@ Setiap Server Action (`createExpenseAction`, `updateExpenseAction`, `deleteExpen
 Klaim "demo statis / SSG" dihapus. Halaman utama `/` beroperasi secara dinamis (*Dynamic Server Rendering*) karena melayani dua mode pada satu URL yang sama berdasarkan ada/tidaknya cookie otentikasi.
 
 ### 7.2. Konfigurasi Dynamic & Header Anti-Cache
-Pada `src/app/page.tsx` (atau layout):
+Pada `src/app/page.tsx`:
 ```typescript
 export const dynamic = 'force-dynamic';
 ```
-Untuk respon mode owner, header respons wajib menetapkan:
+Halaman utama `/` beroperasi sebagai Server Component asinkron yang mengevaluasi `supabase.auth.getUser()`. Jika pengguna terautentikasi ditemukan, server merender `<OwnerTracker />`; jika tidak (atau saat terjadi kesalahan jaringan), server merender `<DemoTracker />`.
+
+Untuk memastikan respon mode ganda selalu dievaluasi segar oleh browser dan CDN edge tanpa menyajikan cache usang mode yang salah, header anti-cache ditetapkan pada rute `/` di `next.config.ts` dan `src/lib/supabase/middleware.ts`:
 ```http
 Cache-Control: private, no-store, must-revalidate
 Vary: Cookie
@@ -257,7 +259,8 @@ ALTER PUBLICATION supabase_realtime DROP TABLE public.expenses;
 
 ### 9.1. Evaluasi Batasan Sesi Supabase Free Tier
 - **Ketiadaan Idle Session Timeout Native**: Pada Supabase paket gratis (*Free Tier*), fitur *idle session timeout* bawaan server tidak tersedia (hanya didukung pada tier enterprise/custom). Token JWT akses berlaku selama 1 jam, dan refresh token dapat diperbarui secara otomatis selama berbulan-bulan.
-- **Karakteristik Token Klien (Opsi B1)**: Login via Server Action menulis token sesi ke cookie browser dengan konfigurasi default `@supabase/ssr` (`httpOnly: false`). Token dapat dibaca oleh JavaScript browser (`documentCookieGetAll`), sehingga arsitektur pembacaan data client-side `SupabaseExpenseRepository.list()` tetap berfungsi tanpa merombak `page.tsx` menjadi Server Component.
+- **Karakteristik Token Klien (Opsi B1)**: Login via Server Action menulis token sesi ke cookie browser dengan konfigurasi default `@supabase/ssr` (`httpOnly: false`). Token dapat dibaca oleh JavaScript browser (`documentCookieGetAll`), sehingga arsitektur pembacaan data client-side `SupabaseExpenseRepository.list()` tetap berfungsi.
+- **Pemisahan Bundle Mode Ganda (Dual Mode Isolation)**: Meskipun Opsi B1 membolehkan token diakses browser untuk query `list()`, pemisahan bundle tetap ditegakkan: `src/components/demo-tracker.tsx` hanya mengimpor `LocalExpenseRepository` dan komponen presentasi (0 modul Supabase atau Server Action dalam bundle demo). Seluruh logika Supabase dan Server Action diisolasi ke dalam `src/components/owner-tracker.tsx`.
 - **Batasan Keamanan XSS**: Karena cookie tidak beratribut `HttpOnly`, tingkat perlindungan terhadap XSS setara dengan login murni sisi klien. Pengamanan aplikasi mengandalkan pengetatan CSP (Content Security Policy) dan sanitasi input.
 
 ### 9.2. Fitur "Logout Semua Perangkat"
@@ -268,7 +271,7 @@ await supabase.auth.signOut({ scope: 'global' });
 
 ### 9.3. Evaluasi Content Security Policy (CSP)
 Header CSP dipertahankan dan diperketat pada `next.config.ts`:
-- `connect-src 'self' https://*.supabase.co wss://*.supabase.co`
+- `connect-src 'self' https://*.supabase.co` (protokol `wss://*.supabase.co` telah dihapus sepenuhnya seiring penghapusan Supabase Realtime).
 - Membatasi `script-src` dan `style-src`. Penggunaan `unsafe-eval` dihapus pada build produksi.
 
 ---
