@@ -1,6 +1,7 @@
 import React from "react";
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { isAuthTokenCookie } from "@/lib/supabase/cookie";
 import DemoTracker from "@/components/demo-tracker";
 import SessionRecoveryScreen from "@/components/session-recovery-screen";
 
@@ -14,12 +15,10 @@ export default async function Page({ searchParams }: PageProps = {}) {
   const resolvedSearchParams = searchParams ? await searchParams : {};
   const isExplicitDemo = resolvedSearchParams.demo === "1";
 
-  // Periksa apakah browser mengirim cookie sesi Supabase
+  // Periksa apakah browser mengirim cookie sesi Supabase (tunggal maupun bercabang .0/.1)
   const cookieStore = await cookies();
   const allCookies = cookieStore.getAll();
-  const hasAuthCookie = allCookies.some(
-    (c) => c.name.startsWith("sb-") && c.name.includes("-auth-token")
-  );
+  const hasAuthCookie = allCookies.some((c) => isAuthTokenCookie(c.name));
 
   // Jika pengunjung meminta mode demo secara eksplisit via ?demo=1, sajikan demo
   if (isExplicitDemo) {

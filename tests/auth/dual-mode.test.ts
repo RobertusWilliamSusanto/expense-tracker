@@ -39,6 +39,7 @@ import OwnerTracker from "@/components/owner-tracker";
 import SessionRecoveryScreen from "@/components/session-recovery-screen";
 import SessionExpiredModal from "@/components/session-expired-modal";
 import Header from "@/components/header";
+import { isAuthTokenCookie } from "@/lib/supabase/cookie";
 import { DEMO_STORAGE_KEY } from "@/lib/demo/local-expense-repository";
 
 describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
@@ -82,6 +83,21 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
       mockCookieStore = [{ name: "sb-myproj-auth-token", value: "expired-token" }];
       currentUser = null;
       getUserError = { message: "Auth session missing", name: "AuthSessionMissingError" };
+
+      const pageElement = await Page();
+
+      expect(React.isValidElement(pageElement)).toBe(true);
+      expect(pageElement.type).toBe(SessionRecoveryScreen);
+      expect(pageElement.props.isServiceUnavailable).toBe(false);
+    });
+
+    it("menampilkan <SessionRecoveryScreen /> ketika cookie auth bercabang (.0 dan .1 saja) dan sesi tidak valid", async () => {
+      mockCookieStore = [
+        { name: "sb-myproj-auth-token.0", value: "chunk0_data" },
+        { name: "sb-myproj-auth-token.1", value: "chunk1_data" },
+      ];
+      currentUser = null;
+      getUserError = { message: "Auth session missing", name: "AuthSessionMissingError", status: 401 };
 
       const pageElement = await Page();
 
@@ -303,6 +319,28 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
 
       // Membuktikan bahwa perilaku lama gagal memenuhi spesifikasi baru
       expect(genuineResult.type).not.toBe(mutatedResult.type);
+    });
+
+    it("MUTATION D: membuktikan kegagalan jika deteksi cookie hanya mencari nama tak bercabang tanpa mendukung .0/.1", () => {
+      // Deteksi yang benar (mendukung fragmentasi)
+      const detectCorrect = (name: string) => isAuthTokenCookie(name);
+
+      // Mutasi cacat: hanya mencari akhiran -auth-token persis tanpa .0/.1
+      const detectMutated = (name: string) => /^sb-.+-auth-token$/.test(name);
+
+      const chunkedCookie0 = "sb-proj-auth-token.0";
+      const chunkedCookie1 = "sb-proj-auth-token.1";
+      const regularCookie = "sb-proj-auth-token";
+
+      // Kode asli mengenali semua
+      expect(detectCorrect(regularCookie)).toBe(true);
+      expect(detectCorrect(chunkedCookie0)).toBe(true);
+      expect(detectCorrect(chunkedCookie1)).toBe(true);
+
+      // Kode mutasi gagal mendeteksi cookie terfragmentasi
+      expect(detectMutated(regularCookie)).toBe(true);
+      expect(detectMutated(chunkedCookie0)).toBe(false);
+      expect(detectMutated(chunkedCookie1)).toBe(false);
     });
   });
 });

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { isAuthTokenCookie } from "@/lib/supabase/cookie";
 
 /**
  * Pola resmi @supabase/ssr updateSession.
@@ -44,9 +45,7 @@ export async function updateSession(request: NextRequest) {
   // Jika pengunjung tidak memiliki cookie sesi sama sekali (pengunjung mode demo murni),
   // lewati panggilan getUser() sepenuhnya (short-circuit). Tanpa cookie = tidak ada penanda x-session-status.
   const allCookies = request.cookies.getAll();
-  const hasAuthCookie = allCookies.some(
-    (c) => c.name.startsWith("sb-") && c.name.includes("-auth-token")
-  );
+  const hasAuthCookie = allCookies.some((c) => isAuthTokenCookie(c.name));
 
   if (!hasAuthCookie) {
     return supabaseResponse;

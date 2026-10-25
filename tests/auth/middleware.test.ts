@@ -81,4 +81,20 @@ describe("L3a: Middleware Session Update", () => {
     expect(res.headers.get("x-session-status")).toBe("expired");
     expect(getUserSpy).toHaveBeenCalledTimes(1);
   });
+
+  it("cookie sesi terfragmentasi (chunked .0 dan .1): mendeteksi cookie dan memanggil getUser", async () => {
+    currentUser = { id: "user-chunked-123" };
+    getUserError = null;
+
+    const req = new NextRequest("http://localhost:3000/", {
+      headers: {
+        cookie: "sb-myproj-auth-token.0=chunk0_data; sb-myproj-auth-token.1=chunk1_data",
+      },
+    });
+    const res = await updateSession(req);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-session-status")).toBe("authenticated");
+    expect(getUserSpy).toHaveBeenCalledTimes(1);
+  });
 });
