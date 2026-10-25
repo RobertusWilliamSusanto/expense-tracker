@@ -10,9 +10,11 @@ on:
 permissions:
   contents: read
 
-# Batalkan run workflow sebelumnya jika ada push baru pada cabang yang sama atau run ganda PR
+# Deduplikasi run CI: gunakan github.head_ref (untuk pull_request) atau github.ref_name (untuk push).
+# Keduanya menghasilkan nama branch murni yang identik (mis. "feat/supabase-auth-lite"),
+# sehingga push dan PR pada branch yang sama berbagi concurrency group dan tidak berjalan ganda.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

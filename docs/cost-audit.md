@@ -26,16 +26,16 @@ Berikut adalah klasifikasi resmi antara klaim yang terverifikasi dokumentasi vs 
 2. **"50.000 MAU" [TERVERIFIKASI DOKUMEN SUPABASE / ESTIMASI PENGGUNAAN]**:
    - Kuota resmi Supabase Free Plan mencakup hingga 50.000 Monthly Active Users (`https://supabase.com/pricing`).
    - Untuk BetPay, pengguna riil hanyalah **1 orang pemilik** (0.002% dari kuota).
-3. **"500 MB" [TERVERIFIKASI DOKUMEN SUPABASE & GITHUB]**:
-   - Kuota database Supabase Free Plan mencakup **500 MB** PostgreSQL storage (`https://supabase.com/pricing`).
-   - GitHub Free Plan mencakup **500 MB** penyimpanan artefak dan log Actions (`https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions`).
+3. **"500 MB" (Pemisahan Sumber Kuota)**:
+   - **3a. Supabase Database Storage [TERVERIFIKASI DOKUMEN SUPABASE]**: Kuota database Supabase Free Plan mencakup **500 MB** PostgreSQL storage (`https://supabase.com/pricing`).
+   - **3b. GitHub Actions Storage [TERVERIFIKASI DOKUMEN GITHUB]**: GitHub Free Plan mencakup **500 MB** penyimpanan artefak dan log Actions (`https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions`).
 4. **"2.000 menit" [TERVERIFIKASI DOKUMEN GITHUB ACTIONS]**:
    - Akun GitHub Free mendapatkan kuota **2.000 menit gratis per bulan** untuk eksekusi workflow di repositori *Private* (`https://docs.github.com/en/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions`).
 5. **"~40 detik per run" [ESTIMASI]**:
    - Estimasi rata-rata durasi eksekusi lint, unit test, dan build di GitHub-hosted runner Linux (`ubuntu-latest`).
-6. **"PITR tidak aktif" [TERVERIFIKASI DOKUMEN SUPABASE / BELUM TERBUKTI DI DASHBOARD]**:
-   - Point-in-Time Recovery (PITR) adalah fitur berbayar (add-on) pada Supabase Pro/Team dan secara default **TIDAK TERSEDIA** pada Supabase Free Tier (`https://supabase.com/docs/guides/platform/backups`).
-   - Status non-aktif di proyek pemilik harus dipastikan di dashboard (agar tidak terkena invoice tak terduga).
+6. **"Point-in-Time Recovery (PITR)" (Pemisahan Dokumen vs Dashboard)**:
+   - **6a. Ketiadaan PITR di Paket Free [TERVERIFIKASI DOKUMEN SUPABASE]**: Dokumentasi platform Supabase (`https://supabase.com/docs/guides/platform/backups`) menyatakan PITR adalah add-on berbayar pada paket Pro/Team dan tidak tersedia pada paket Free.
+   - **6b. Status PITR di Proyek Pemilik [BELUM TERBUKTI]**: Status aktual proyek pemilik apakah benar-benar tidak berlangganan Pro atau add-on PITR belum terbukti sampai diverifikasi pemilik langsung melalui Supabase Dashboard > Settings > Billing & Usage.
 
 ---
 

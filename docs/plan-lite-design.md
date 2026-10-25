@@ -235,18 +235,26 @@ ALTER PUBLICATION supabase_realtime DROP TABLE public.expenses;
 ## 9. R8: Keamanan Sesi & Penilaian Realistis Supabase Free Tier
 
 > [!IMPORTANT]
-> **STATUS: PENDING DECISION (Menunggu Keputusan Pemilik)**  
-> Terdapat tiga opsi implementasi jalur login dengan trade-off arsitektur:
-> - **Opsi A (Browser SDK)**: Rate limiting terisolasi per IP pengguna asli (tidak ada risiko lockout Vercel), 0 Vercel invocation, namun token tersimpan non-HttpOnly.
-> - **Opsi B1 (Server Action + Default `@supabase/ssr`)**: Login via Server Action, cookie default non-HttpOnly, mempertahankan `createBrowserClient` di browser untuk pembacaan list/stats, namun proteksi XSS setara Opsi A.
-> - **Opsi B2 (Server Action + Forced HttpOnly + Server Read/Write)**: Proteksi XSS tinggi via cookie `HttpOnly: true`, namun membutuhkan refaktor total `app/page.tsx` menjadi Server Component dan pemindahan pembacaan data ke server.  
-> Analisis mendalam, bukti kode internal, dan perbandingan terverifikasi tercantum pada memo: [`docs/decision-login-path.md`](file:///d:/expense-tracker/docs/decision-login-path.md). Kode login tidak akan diubah sebelum keputusan pemilik ditetapkan.
+> **KEPUTUSAN PEMILIK (L3a): JALUR LOGIN B1**  
+> Pemilik telah menetapkan **Opsi B1** sebagai arsitektur login:
+> - Login dieksekusi via **Server Action** menggunakan helper `@supabase/ssr`.
+> - Konfigurasi cookie menggunakan opsi **DEFAULT `@supabase/ssr`** di mana `httpOnly` bernilai **`false`**.
+>   *Kutipan bukti kode internal:* [`node_modules/@supabase/ssr/src/utils/constants.ts:3-10`](file:///d:/expense-tracker/node_modules/@supabase/ssr/src/utils/constants.ts#L3-L10):
+>   ```typescript
+>   export const DEFAULT_COOKIE_OPTIONS: CookieOptions = {
+>     path: "/",
+>     sameSite: "lax",
+>     httpOnly: false,
+>     maxAge: 400 * 24 * 60 * 60,
+>   };
+>   ```
+> - Tidak ada klaim bahwa cookie `@supabase/ssr` secara default `HttpOnly`. Nilai `httpOnly: false` ini sengaja dipertahankan agar `createBrowserClient` di browser dapat membaca sesi via `document.cookie` untuk query `list()` dan listener `onAuthStateChange`.  
+> Analisis lengkap trade-off tercantum pada: [`docs/decision-login-path.md`](file:///d:/expense-tracker/docs/decision-login-path.md).
 
 ### 9.1. Evaluasi Batasan Sesi Supabase Free Tier
 - **Ketiadaan Idle Session Timeout Native**: Pada Supabase paket gratis (*Free Tier*), fitur *idle session timeout* bawaan server tidak tersedia (hanya didukung pada tier enterprise/custom). Token JWT akses berlaku selama 1 jam, dan refresh token dapat diperbarui secara otomatis selama berbulan-bulan.
-- **Karakteristik Token Klien**: Jika otentikasi dilakukan murni melalui SDK browser (`createBrowserClient`), token disimpan pada cookie browser yang dapat diakses oleh JavaScript (bukan `HttpOnly`).
-- **Mitigasi Arsitektur Melalui Server Action**:
-  Direkomendasikan menggunakan alur login via Server Action yang memanfaatkan `@supabase/ssr`. Dalam pola ini, penulisan cookie sesi dilakukan di sisi server Next.js dengan atribut `HttpOnly`, `SameSite=Lax`, dan `Secure`, sehingga JavaScript di browser tidak dapat membaca atau mencuri token secara langsung (mitigasi XSS).
+- **Karakteristik Token Klien (Opsi B1)**: Login via Server Action menulis token sesi ke cookie browser dengan konfigurasi default `@supabase/ssr` (`httpOnly: false`). Token dapat dibaca oleh JavaScript browser (`documentCookieGetAll`), sehingga arsitektur pembacaan data client-side `SupabaseExpenseRepository.list()` tetap berfungsi tanpa merombak `page.tsx` menjadi Server Component.
+- **Batasan Keamanan XSS**: Karena cookie tidak beratribut `HttpOnly`, tingkat perlindungan terhadap XSS setara dengan login murni sisi klien. Pengamanan aplikasi mengandalkan pengetatan CSP (Content Security Policy) dan sanitasi input.
 
 ### 9.2. Fitur "Logout Semua Perangkat"
 Aplikasi menyediakan fungsi logout global yang mencabut seluruh token sesi pengguna di server Supabase:
