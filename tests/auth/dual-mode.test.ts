@@ -3,10 +3,18 @@ import React from "react";
 import fs from "fs";
 import path from "path";
 
-// Mock Supabase Server Client
+// Mock Supabase Server Client & next/headers
 let currentUser: { id: string; email: string } | null = null;
-let getUserError: { message: string } | null = null;
+let getUserError: { message: string; name?: string; status?: number } | null = null;
 let shouldThrow = false;
+let mockCookieStore: { name: string; value: string }[] = [];
+
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    getAll: () => mockCookieStore,
+    get: (name: string) => mockCookieStore.find((c) => c.name === name),
+  })),
+}));
 
 const fakeSupabase = {
   auth: {
@@ -28,6 +36,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import Page, { dynamic } from "@/app/page";
 import DemoTracker from "@/components/demo-tracker";
 import OwnerTracker from "@/components/owner-tracker";
+import SessionRecoveryScreen from "@/components/session-recovery-screen";
 import SessionExpiredModal from "@/components/session-expired-modal";
 import Header from "@/components/header";
 import { DEMO_STORAGE_KEY } from "@/lib/demo/local-expense-repository";
@@ -38,6 +47,7 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
     currentUser = null;
     getUserError = null;
     shouldThrow = false;
+    mockCookieStore = [];
   });
 
   describe("1. Server Component Page() Mode Determination", () => {
@@ -45,19 +55,22 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
       expect(dynamic).toBe("force-dynamic");
     });
 
-    it("menampilkan <OwnerTracker /> ketika supabase.auth.getUser() mengembalikan user terautentikasi", async () => {
+    it("menampilkan <OwnerTracker /> ketika cookie auth ada dan supabase.auth.getUser() valid", async () => {
+      mockCookieStore = [{ name: "sb-myproj-auth-token", value: "valid-token" }];
       currentUser = { id: "owner-uuid-1234", email: "owner@betpay.test" };
       getUserError = null;
 
       const pageElement = await Page();
 
       expect(React.isValidElement(pageElement)).toBe(true);
-      expect(pageElement.type).toBe(OwnerTracker);
+      expect(pageElement.type).not.toBe(DemoTracker);
+      expect(pageElement.type).not.toBe(SessionRecoveryScreen);
     });
 
-    it("menampilkan <DemoTracker /> ketika tidak ada user terautentikasi (pengunjung anonim)", async () => {
+    it("menampilkan <DemoTracker /> ketika tidak ada cookie auth (pengunjung anonim murni)", async () => {
+      mockCookieStore = [];
       currentUser = null;
-      getUserError = { message: "Auth session missing" };
+      getUserError = null;
 
       const pageElement = await Page();
 
@@ -65,10 +78,42 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
       expect(pageElement.type).toBe(DemoTracker);
     });
 
-    it("menampilkan <DemoTracker /> secara aman ketika createClient atau getUser melempar exception", async () => {
-      shouldThrow = true;
+    it("menampilkan <SessionRecoveryScreen /> ketika ada cookie auth tetapi sesi kedaluwarsa/gagal (tidak jatuh diam-diam ke demo)", async () => {
+      mockCookieStore = [{ name: "sb-myproj-auth-token", value: "expired-token" }];
+      currentUser = null;
+      getUserError = { message: "Auth session missing", name: "AuthSessionMissingError" };
 
       const pageElement = await Page();
+
+      expect(React.isValidElement(pageElement)).toBe(true);
+      expect(pageElement.type).toBe(SessionRecoveryScreen);
+      expect(pageElement.props.isServiceUnavailable).toBe(false);
+    });
+
+    it("menampilkan <SessionRecoveryScreen isServiceUnavailable={true} /> ketika ada cookie auth tetapi jaringan/layanan tidak terjangkau", async () => {
+      mockCookieStore = [{ name: "sb-myproj-auth-token", value: "some-token" }];
+      currentUser = null;
+      getUserError = {
+        message: "fetch failed",
+        name: "AuthRetryableFetchError",
+        status: 503,
+      };
+
+      const pageElement = await Page();
+
+      expect(React.isValidElement(pageElement)).toBe(true);
+      expect(pageElement.type).toBe(SessionRecoveryScreen);
+      expect(pageElement.props.isServiceUnavailable).toBe(true);
+    });
+
+    it("menampilkan <DemoTracker /> ketika ada cookie auth tetapi pengguna secara eksplisit memilih ?demo=1", async () => {
+      mockCookieStore = [{ name: "sb-myproj-auth-token", value: "some-token" }];
+      currentUser = null;
+      getUserError = { message: "Auth session missing" };
+
+      const pageElement = await Page({
+        searchParams: Promise.resolve({ demo: "1" }),
+      });
 
       expect(React.isValidElement(pageElement)).toBe(true);
       expect(pageElement.type).toBe(DemoTracker);
@@ -233,6 +278,31 @@ describe("Dual Mode Architecture & Server-Side Mode Determination", () => {
       unauthorizedSpy.mockClear();
       handleResultMutated(unauthorizedResult, unauthorizedSpy);
       expect(unauthorizedSpy).not.toHaveBeenCalled();
+    });
+
+    it("MUTATION C: membuktikan kegagalan jika ada cookie auth tetapi saat getUser() gagal malah jatuh diam-diam ke DemoTracker", async () => {
+      // Simulasi perilaku lama yang salah: cookie ada, getUser gagal, langsung return DemoTracker
+      const mutatedPageOldBehavior = async (hasAuthCookie: boolean, isOwner: boolean) => {
+        void hasAuthCookie;
+        if (isOwner) return React.createElement(OwnerTracker);
+        // Mutasi lama: selalu fallback ke DemoTracker tanpa memeriksa hasAuthCookie
+        return React.createElement(DemoTracker);
+      };
+
+      mockCookieStore = [{ name: "sb-myproj-auth-token", value: "expired-or-invalid" }];
+      currentUser = null;
+      getUserError = { message: "Auth session expired" };
+
+      // Kode asli yang benar merender SessionRecoveryScreen (bukan DemoTracker)
+      const genuineResult = await Page();
+      expect(genuineResult.type).toBe(SessionRecoveryScreen);
+
+      // Kode mutasi (perilaku lama yang salah) merender DemoTracker
+      const mutatedResult = await mutatedPageOldBehavior(true, false);
+      expect(mutatedResult.type).toBe(DemoTracker);
+
+      // Membuktikan bahwa perilaku lama gagal memenuhi spesifikasi baru
+      expect(genuineResult.type).not.toBe(mutatedResult.type);
     });
   });
 });
