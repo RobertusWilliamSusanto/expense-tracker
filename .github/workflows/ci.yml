@@ -2,17 +2,17 @@ name: CI
 
 on:
   push:
-    branches: ["**"]
+    branches: ["main", "feat/**"]
   pull_request:
-    branches: ["main", "master"]
+    branches: ["main"]
 
 # Menolak seluruh izin token secara default; hanya membaca isi repositori
 permissions:
   contents: read
 
-# Batalkan run workflow sebelumnya jika ada push baru pada cabang yang sama
+# Batalkan run workflow sebelumnya jika ada push baru pada cabang yang sama atau run ganda PR
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
