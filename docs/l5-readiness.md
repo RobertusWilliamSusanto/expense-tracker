@@ -30,9 +30,15 @@ Berikut adalah daftar pekerjaan arsitektur L5 yang berstatus **TERBLOKIR** dan *
 - **Penyebab Blokir**: Belum diketahui apakah tabel `public.expenses` di database produksi saat ini terdaftar pada publikasi bawaan `supabase_realtime` atau tidak.
 - **Risiko Jika Dijalankan Tanpa Introspeksi**: Mengeksekusi pencabutan pada publikasi yang tidak ada atau salah nama dapat memicu galat eksekusi SQL.
 
-### D. Penegakan Row Level Security (RLS) & Policies
-- **Penyebab Blokir**: Pembuatan policy RLS untuk operasi `SELECT`, `INSERT`, `UPDATE`, dan `DELETE` berbasis `auth.uid() = user_id` membutuhkan validasi langsung di lingkungan nyata (sandbox) untuk membuktikan bahwa pengunjung anonim menerima 0 baris dan pemilik menerima seluruh baris miliknya.
-- **Risiko Jika Dijalankan Tanpa Introspeksi**: Mengaktifkan RLS tanpa pengujian terisolasi di sandbox berisiko memutus akses pembacaan data pemilik di produksi (*lockout*).
+### D. Penegakan Row Level Security (RLS) & Tantangan Deteksi Sesi Berakhir pada Operasi Read
+- **Karakteristik Silent Filter PostgREST di Bawah RLS**:  
+  Di bawah kebijakan RLS PostgreSQL (`auth.uid() = user_id`), permintaan `SELECT` menggunakan token yang telah kedaluwarsa atau peran `anon` akan mengembalikan array kosong (`[]`) dengan kode status `HTTP 200 OK` tanpa memunculkan galat (*error*).
+- **Konsekuensi UX Tanpa Deteksi Aktif**:  
+  Jika pemilik berada di dashboard dan token sesinya kedaluwarsa, pemanggilan `list()` di browser akan mengembalikan data kosong sehingga aplikasi menampilkan pesan keliru *"Belum ada pengeluaran"*, bukan memunculkan modal peringatan *"Sesi Berakhir"*.
+- **Pekerjaan Desain Wajib L5**:  
+  Mekanisme deteksi sesi berakhir pada jalur pembacaan (*read path session expiration detection*) wajib dirancang (misalnya dengan menyinkronkan pembacaan data bersama pengecekan `getUser()` atau respons status middleware) dan dibuktikan perilakunya secara otomatis di lingkungan proyek sandbox Supabase.
+- **Risiko Jika Dijalankan Tanpa Introspeksi & Sandbox**:  
+  Mengaktifkan RLS tanpa pengujian terisolasi di sandbox berisiko memutus akses pembacaan data pemilik di produksi (*lockout*) atau menyembunyikan galat autentikasi dalam bentuk array kosong.
 
 ---
 
