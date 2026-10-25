@@ -32,3 +32,23 @@ export interface QuickChip {
   label: string;
   emoji: string;
 }
+
+/**
+ * Tempat tunggal pembentuk payload insert tabel expenses.
+ * PENTING: Insert memakai user_id eksplisit dan BERGANTUNG pada kolom user_id
+ * di database produksi yang belum terbukti eksistensinya.
+ * Status: TERBLOKIR menunggu introspeksi (L5).
+ */
+export function buildExpenseInsertPayload(
+  data: { title: string; amount: number },
+  userId?: string | null
+): { title: string; amount: number; user_id?: string } {
+  const payload: { title: string; amount: number; user_id?: string } = {
+    title: data.title,
+    amount: data.amount,
+  };
+  if (userId) {
+    payload.user_id = userId;
+  }
+  return payload;
+}

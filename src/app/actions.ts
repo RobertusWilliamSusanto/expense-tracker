@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { expenseSchema, ExpenseStats } from "@/types/expense";
+import { expenseSchema, ExpenseStats, buildExpenseInsertPayload } from "@/types/expense";
 import { revalidatePath } from "next/cache";
 import { assertSupabaseMutationAllowed } from "@/lib/guard/env-guard";
 import { z } from "zod";
@@ -103,12 +103,7 @@ export async function createExpense(formData: { title: string; amount: number })
     };
   }
 
-  const { title, amount } = validatedFields.data;
-  const payload = {
-    title,
-    amount,
-    user_id: user.id,
-  };
+  const payload = buildExpenseInsertPayload(validatedFields.data, user?.id);
 
   const { error } = await supabase.from("expenses").insert([payload]);
 

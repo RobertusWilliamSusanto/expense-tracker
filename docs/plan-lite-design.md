@@ -178,7 +178,11 @@ Setiap Server Action (`createExpenseAction`, `updateExpenseAction`, `deleteExpen
    }
    ```
 3. Menolak peran `anon` dengan pesan error generik tanpa membocorkan trace internal.
-4. Pada operasi INSERT: `user_id` diisi secara otomatis oleh database (`DEFAULT auth.uid()`) atau secara eksplisit dari `user.id`. Keduanya akan diuji pada tes integrasi sandbox.
+4. Pada operasi INSERT: Kode aplikasi menggunakan helper tunggal `buildExpenseInsertPayload(data, user?.id)` ([src/types/expense.ts](file:///d:/expense-tracker/src/types/expense.ts)) yang menyertakan kolom `user_id` secara eksplisit dari `user.id`.
+
+> [!WARNING]
+> **RISIKO SKEMA DATABASE: TERBLOKIR MENUNGGU INTROSPEKSI PRODUKSI (L5)**  
+> Implementasi insert aplikasi menyertakan kolom `user_id` secara eksplisit dan BERGANTUNG pada keberadaan kolom `user_id` pada tabel `public.expenses` di database Supabase produksi. Keberadaan, tipe data (uuid), dan nullable/constraint kolom ini di produksi BELUM TERBUKTI karena introspeksi skema produksi belum tersedia. Perilaku kode dipertahankan tanpa perubahan, dan penyesuaian skema berstatus TERBLOKIR menunggu hasil introspeksi produksi dan sandbox ready (L5).
 
 ---
 
