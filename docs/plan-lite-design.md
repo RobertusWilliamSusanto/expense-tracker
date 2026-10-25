@@ -218,8 +218,9 @@ Cache-Control: private, no-store, must-revalidate
 ```
 
 > [!NOTE]
-> **Status Vary Header (PENDING DECISION)**:  
-> Persyaratan R6 dipenuhi lewat `Cache-Control: private, no-store, must-revalidate`. Header `Vary: Cookie` tidak dapat dipasang secara andal pada halaman dinamis Next.js 15.5.28 (bukti: output header nyata pada runtime produksi membuktikan Next.js menimpa header `Vary` dengan flight headers internal: `rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding`). Dampak praktis bagi keamanan dan caching bernilai rendah karena `no-store` secara tegas melarang browser dan CDN menyimpan respons apa pun dalam cache. Status: **PENDING DECISION**.
+> **Keputusan Pemenuhan R6 (DISETUJUI PEMILIK)**:  
+> Persyaratan R6 dipenuhi secara eksklusif lewat `Cache-Control: private, no-store, must-revalidate`.  
+> Header `Vary: Cookie` tidak dapat dipasang secara andal pada halaman dinamis Next.js 15.5.28 (bukti kode internal: `node_modules/next/dist/compiled/next-server/server.runtime.prod.js:13` di mana fungsi `setVaryHeader` menetapkan flight headers `rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch`). Karena `no-store` secara tegas melarang browser dan CDN menyimpan respons apa pun dalam cache, ketiadaan `Vary: Cookie` tidak menimbulkan risiko kebocoran data. Keputusan: **DISETUJUI PEMILIK**.
 
 ### 7.3. Prosedur Verifikasi
 Pengujian perilaku caching dapat dibuktikan dengan memeriksa header respons:

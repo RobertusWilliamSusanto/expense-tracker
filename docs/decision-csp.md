@@ -1,6 +1,6 @@
 # Memo Keputusan Arsitektur: Content Security Policy (CSP)
 
-> **Status**: `PENDING DECISION`  
+> **Status**: `DISETUJUI PEMILIK` (Tetap Report-Only sampai setelah L5)  
 > **Konteks**: Evaluasi status CSP saat ini (`Content-Security-Policy-Report-Only` dengan `'unsafe-inline'`) dan opsi penegakan ke depan sehubungan dengan keputusan jalur login B1 (`httpOnly: false`). Tidak ada perubahan perilaku kode pada fase ini.
 
 ---
@@ -28,7 +28,8 @@ Saat ini, header CSP dikonfigurasi pada [`next.config.ts`](file:///d:/expense-tr
 
 ### A. Apa yang Dilindungi Kondisi Sekarang?
 - **Tidak ada pemblokiran aktif**: Karena menggunakan mode `Report-Only`, browser hanya mencatat peringatan pelanggaran ke console pengembang tanpa menghentikan eksekusi skrip atau koneksi jaringan apa pun.
-- **Nilai Protektif Parsial**: Berfungsi sebagai instrumen monitoring untuk mendeteksi dependensi atau ekstensi browser yang mencoba memuat sumber daya dari domain di luar daftar putih (*allowlist*).
+- **Ketiadaan Pengumpulan Laporan**: Konfigurasi header di `next.config.ts` **tidak memuat** direktif `report-uri` maupun `report-to`. Akibatnya, laporan pelanggaran tidak pernah dikirim atau dikumpulkan oleh endpoint server mana pun (hanya muncul di console browser lokal jika DevTools dibuka). Kondisi saat ini secara efektif sama dengan **tanpa penegakan aktif (zero enforcement)**.
+- **Nilai Protektif Parsial**: Berfungsi terbatas sebagai instrumen inspeksi manual di console browser saat tahap pengembangan.
 
 ### B. Apa yang TIDAK Dilindungi Kondisi Sekarang?
 - **Eksekusi Skrip Berbahaya (XSS)**: Penggunaan direktif `'unsafe-inline'` pada `script-src` membolehkan eksekusi skrip inline sembarangan. Jika penyerang berhasil menyuntikkan payload skrip ke DOM (Reflected atau Stored XSS), browser akan mengeksekusinya tanpa hambatan.
@@ -62,6 +63,8 @@ Saat ini, header CSP dikonfigurasi pada [`next.config.ts`](file:///d:/expense-tr
 
 ## 4. Rekomendasi & Status Keputusan
 
-- **Rekomendasi Teknis**:  
-  Pertahankan Opsi 1 (`Report-Only`) selama fase stabilisasi L4–L5 untuk menghindari potensi kerusakan hidrasi UI selama pengujian integrasi database. Rencanakan migrasi ke Opsi 3 (Nonce) sebagai bagian dari fase pengerasan keamanan akhir (*hardening*) setelah seluruh alur bisnis berjalan stabil.
-- **Status Saat Ini**: `PENDING DECISION` (Menunggu tinjauan pemilik sebelum mengubah perilaku header).
+- **Keputusan Pemilik**:  
+  CSP **tetap berstatus Report-Only** sampai setelah Langkah L5 (migrasi skema dan RLS) selesai secara penuh.
+- **Rencana Tindak Lanjut Pasca-L5**:  
+  Setelah seluruh fungsionalitas CRUD dan otentikasi di sandbox dan produksi terbukti stabil, jadwalkan evaluasi transisi ke Opsi 3 (Strict CSP dengan Nonce) untuk memberikan pertahanan berlapis terhadap token cookie non-HttpOnly.
+- **Status Saat Ini**: `DISETUJUI PEMILIK` (Report-Only dipertahankan hingga pasca-L5).

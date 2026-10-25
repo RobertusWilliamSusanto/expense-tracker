@@ -33,6 +33,8 @@ Berikut adalah daftar pekerjaan arsitektur L5 yang berstatus **TERBLOKIR** dan *
 ### D. Penegakan Row Level Security (RLS) & Tantangan Deteksi Sesi Berakhir pada Operasi Read
 - **Karakteristik Silent Filter PostgREST di Bawah RLS**:  
   Di bawah kebijakan RLS PostgreSQL (`auth.uid() = user_id`), permintaan `SELECT` menggunakan token yang telah kedaluwarsa atau peran `anon` akan mengembalikan array kosong (`[]`) dengan kode status `HTTP 200 OK` tanpa memunculkan galat (*error*).
+- **Ketiadaan Notifikasi Otomatis pada Jalur Baca Klien**:  
+  Jalur baca data pemilik via browser client (`SupabaseExpenseRepository.list()` yang menggunakan `createBrowserClient`) tidak otomatis menyadari bahwa sesi telah kedaluwarsa, karena query berhasil dengan hasil 0 baris.
 - **Konsekuensi UX Tanpa Deteksi Aktif**:  
   Jika pemilik berada di dashboard dan token sesinya kedaluwarsa, pemanggilan `list()` di browser akan mengembalikan data kosong sehingga aplikasi menampilkan pesan keliru *"Belum ada pengeluaran"*, bukan memunculkan modal peringatan *"Sesi Berakhir"*.
 - **Pekerjaan Desain Wajib L5**:  
