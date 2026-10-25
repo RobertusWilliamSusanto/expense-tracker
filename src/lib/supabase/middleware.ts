@@ -35,26 +35,34 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  // PENTING: getUser() memicu refresh token jika token akses telah kedaluwarsa.
-  // Dilarang menyisipkan logika mutasi antara createServerClient dan getUser().
+  // PENTING: Periksa keberadaan cookie sesi Supabase (prefix "sb-" dan memuat "-auth-token").
+  // Jika pengunjung tidak memiliki cookie sesi sama sekali (pengunjung mode demo murni),
+  // lewati panggilan getUser() sepenuhnya (short-circuit). Tanpa cookie = tidak ada penanda x-session-status.
+  const allCookies = request.cookies.getAll();
+  const hasAuthCookie = allCookies.some(
+    (c) => c.name.startsWith("sb-") && c.name.includes("-auth-token")
+  );
+
+  if (!hasAuthCookie) {
+    return supabaseResponse;
+  }
+
+  // Jika cookie sesi ada di browser, panggil getUser() untuk memverifikasi atau merefresh token.
   try {
     const {
       data: { user },
       error,
     } = await supabase.auth.getUser();
 
-    // Aturan keras L3a: Jika token gagal diperbarui (mis. refresh token hangus/expired),
-    // JANGAN diam-diam jatuh ke mode demo. Tandai status sesi lewat response header
-    // agar pada L4 antarmuka dapat memunculkan UX prompt sesi berakhir.
-    if (error) {
+    // Penanda "expired" HANYA diset jika cookie sesi ADA tetapi gagal diperbarui
+    // (mis. refresh token revoked, kedaluwarsa di server, atau manipulasi JWT).
+    if (error || !user) {
       supabaseResponse.headers.set("x-session-status", "expired");
-    } else if (user) {
-      supabaseResponse.headers.set("x-session-status", "authenticated");
     } else {
-      supabaseResponse.headers.set("x-session-status", "unauthenticated");
+      supabaseResponse.headers.set("x-session-status", "authenticated");
     }
   } catch {
-    supabaseResponse.headers.set("x-session-status", "error");
+    supabaseResponse.headers.set("x-session-status", "expired");
   }
 
   // Middleware TIDAK memblokir "/" (mode demo harus tetap dapat diakses tanpa login).
