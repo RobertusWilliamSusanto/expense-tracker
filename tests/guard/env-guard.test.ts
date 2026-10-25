@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { assertSupabaseMutationAllowed } from "@/lib/guard/env-guard";
 
 describe("assertSupabaseMutationAllowed", () => {
@@ -10,47 +10,64 @@ describe("assertSupabaseMutationAllowed", () => {
 
   afterEach(() => {
     process.env = originalEnv;
+    vi.unstubAllGlobals();
   });
 
-  it("mengizinkan mutasi pada lingkungan produksi Vercel (VERCEL_ENV === 'production')", () => {
-    process.env.VERCEL_ENV = "production";
-    delete process.env.NEXT_PUBLIC_APP_ENV;
+  describe("Sisi Klien (Browser)", () => {
+    it("tidak memblokir mode owner produksi di browser meskipun VERCEL_ENV tidak terdefinisi (regresi klien)", () => {
+      // Simulasikan lingkungan browser di mana window terdefinisi, namun VERCEL_ENV tidak ada di bundle
+      vi.stubGlobal("window", {});
+      delete process.env.VERCEL_ENV;
+      delete process.env.NEXT_PUBLIC_APP_ENV;
 
-    const result = assertSupabaseMutationAllowed();
-    expect(result.allowed).toBe(true);
-    expect(result.reason).toBeUndefined();
+      const result = assertSupabaseMutationAllowed();
+      expect(result.allowed).toBe(true);
+      expect(result.reason).toBeUndefined();
+    });
   });
 
-  it("menolak mutasi pada lingkungan development dan preview jika tanpa bendera sandbox", () => {
-    // Kasus 1: Development lokal murni (tanpa variabel khusus)
-    delete process.env.VERCEL_ENV;
-    delete process.env.NEXT_PUBLIC_APP_ENV;
+  describe("Sisi Server (Otoritatif & Fail-safe)", () => {
+    it("fail-safe: menolak mutasi jika variabel lingkungan tidak terdefinisi di server", () => {
+      // Pastikan di server (window undefined)
+      delete process.env.VERCEL_ENV;
+      delete process.env.NEXT_PUBLIC_APP_ENV;
 
-    const resDev = assertSupabaseMutationAllowed();
-    expect(resDev.allowed).toBe(false);
-    expect(resDev.reason).toContain("Mutasi database Supabase diblokir");
+      const result = assertSupabaseMutationAllowed();
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toContain("Mutasi database Supabase diblokir");
+    });
 
-    // Kasus 2: Preview Vercel tanpa sandbox
-    process.env.VERCEL_ENV = "preview";
-    delete process.env.NEXT_PUBLIC_APP_ENV;
+    it("mengizinkan mutasi pada lingkungan produksi Vercel (VERCEL_ENV === 'production')", () => {
+      process.env.VERCEL_ENV = "production";
+      delete process.env.NEXT_PUBLIC_APP_ENV;
 
-    const resPreview = assertSupabaseMutationAllowed();
-    expect(resPreview.allowed).toBe(false);
-    expect(resPreview.reason).toContain("Mutasi database Supabase diblokir");
-  });
+      const result = assertSupabaseMutationAllowed();
+      expect(result.allowed).toBe(true);
+      expect(result.reason).toBeUndefined();
+    });
 
-  it("mengizinkan mutasi pada lingkungan development atau preview jika NEXT_PUBLIC_APP_ENV === 'sandbox'", () => {
-    delete process.env.VERCEL_ENV;
-    process.env.NEXT_PUBLIC_APP_ENV = "sandbox";
+    it("menolak mutasi pada lingkungan preview Vercel jika tanpa bendera sandbox", () => {
+      process.env.VERCEL_ENV = "preview";
+      delete process.env.NEXT_PUBLIC_APP_ENV;
 
-    const resSandboxDev = assertSupabaseMutationAllowed();
-    expect(resSandboxDev.allowed).toBe(true);
-    expect(resSandboxDev.reason).toBeUndefined();
+      const resPreview = assertSupabaseMutationAllowed();
+      expect(resPreview.allowed).toBe(false);
+      expect(resPreview.reason).toContain("Mutasi database Supabase diblokir");
+    });
 
-    process.env.VERCEL_ENV = "preview";
-    process.env.NEXT_PUBLIC_APP_ENV = "sandbox";
+    it("mengizinkan mutasi pada lingkungan development atau preview jika NEXT_PUBLIC_APP_ENV === 'sandbox'", () => {
+      delete process.env.VERCEL_ENV;
+      process.env.NEXT_PUBLIC_APP_ENV = "sandbox";
 
-    const resSandboxPreview = assertSupabaseMutationAllowed();
-    expect(resSandboxPreview.allowed).toBe(true);
+      const resSandboxDev = assertSupabaseMutationAllowed();
+      expect(resSandboxDev.allowed).toBe(true);
+      expect(resSandboxDev.reason).toBeUndefined();
+
+      process.env.VERCEL_ENV = "preview";
+      process.env.NEXT_PUBLIC_APP_ENV = "sandbox";
+
+      const resSandboxPreview = assertSupabaseMutationAllowed();
+      expect(resSandboxPreview.allowed).toBe(true);
+    });
   });
 });
