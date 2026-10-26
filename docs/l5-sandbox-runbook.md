@@ -15,7 +15,7 @@ Panduan operasional bertahap bagi pemilik proyek untuk menguji seluruh rangkaian
 
 ## Langkah Operasional & Hasil yang Diharapkan
 
-### Langkah 0: Jalankan Introspeksi Tambahan di Produksi
+### Langkah 0: Jalankan Introspeksi Tambahan di Produksi (Opsional tetapi Dianjurkan)
 - **Aksi**: Buka **SQL Editor** di dashboard Supabase PRODUKSI. Jalankan berkas:
   [`docs/l5-extra-introspection.sql`](file:///d:/expense-tracker/docs/l5-extra-introspection.sql).
 - **Tujuan**: Memastikan sifat identity kolom `id`, ACL sequence `expenses_id_seq`, dan ACL fungsi `get_expense_stats`.
@@ -27,66 +27,126 @@ Panduan operasional bertahap bagi pemilik proyek untuk menguji seluruh rangkaian
 - **Aksi**: Buka **SQL Editor** di dashboard Supabase Sandbox. Buka dan jalankan seluruh isi berkas:
   [`db/migrations-draft/sandbox_00_replica_prod.sql`](file:///d:/expense-tracker/db/migrations-draft/sandbox_00_replica_prod.sql).
 - **Hasil yang Diharapkan**:
-  - Script mengecek keberadaan UUID Sandbox `35404fc1-6a68-4dac-842c-72e6008ebbb9` sebagai pagar eksekusi.
+  - Script mengecek keberadaan UUID Sandbox `35404fc1-6a68-4dac-842c-72e6008ebbb9` sebagai pagar eksekusi perlindungan.
   - Script selesai tanpa galat.
   - Kueri validasi di akhir menampilkan:
     - `total_rows`: `75`
     - `null_user_id_count`: `75`
-    - `total_amount`: `2123500` (terhitung persis secara programmatic dari 75 baris fiktif)
-  - 8 policy lama terpasang dan RLS aktif.
+    - `total_amount`: `2123500` (terhitung persis secara programmatic dari 75 baris fiktif replika)
+  - 8 policy lama terpasang, RLS aktif, dan fungsi `get_expense_stats` asli (`SECURITY DEFINER`, `v_now_wib TIMESTAMPTZ`) aktif.
 
 ---
 
-### Langkah (b): Jalankan Migrasi 00 sampai 03 Berurutan di Sandbox
+### Langkah (b): Jalankan Precheck Skema Sandbox
+- **Aksi**: Buka dan jalankan berkas [`db/migrations-draft/00_precheck.sql`](file:///d:/expense-tracker/db/migrations-draft/00_precheck.sql).
+- **Hasil yang Diharapkan**:
+  - Muncul tab `NOTICE`:
+    `Precheck PASSED: Keadaan skema sesuai dengan baseline INTROSPECTION_JSON_PROD.`
+    `Total baris saat ini: 75, Baris dengan user_id NULL: 75.`
 
-1. **Jalankan Precheck (`00_precheck.sql`)**:
-   - Berkas: [`db/migrations-draft/00_precheck.sql`](file:///d:/expense-tracker/db/migrations-draft/00_precheck.sql)
-   - **Hasil yang Diharapkan**:
-     - Muncul tab `NOTICE`:
-       `Precheck PASSED: Keadaan skema sesuai dengan baseline INTROSPECTION_JSON_PROD.`
-       `Total baris saat ini: 75, Baris dengan user_id NULL: 75.`
+---
 
-2. **Jalankan Pembuatan Index (`01_prepare_user_id.sql`)**:
+### Langkah (c): Jalankan Probe Zona Waktu pada Fungsi ASLI (Titik Probe 1)
+- **Aksi**: Buka dan jalankan berkas [`db/migrations-draft/05b_tz_probe.sql`](file:///d:/expense-tracker/db/migrations-draft/05b_tz_probe.sql).
+- **Karakteristik**: Berjalan di dalam blok `BEGIN ... ROLLBACK` (read-only, tidak ada mutasi data tertinggal).
+- **Hasil yang Diharapkan**:
+  - Menampilkan informasi batas kalender Asia/Jakarta yang benar (00:00:00 WIB) vs batas teoritis jika bug ada (+14 jam = 14:00:00 WIB).
+  - Menampilkan perbandingan aktual vs ekspektasi independen:
+    - **Jika `today_total : MISMATCH`**: Nilai aktual sama dengan prediksi buggy (Rp 100.000, hanya T4 masuk; T2 dan T3 hilang). **HIPOTESIS BUG 14 JAM TERBUKTI**.
+    - **Jika `today_total : OK`**: Nilai aktual cocok dengan ekspektasi (Rp 175.000). Fungsi asli tidak memiliki bug pergeseran.
+  - **Tindakan**: Catat keluaran tab `NOTICE` ini untuk dilaporkan ke `HASIL_PROBE_WAKTU`.
+
+---
+
+### Langkah (d): Jalankan Migrasi RLS 01 s.d. 03 Berurutan di Sandbox
+
+1. **Jalankan Pembuatan Index (`01_prepare_user_id.sql`)**:
    - Berkas: [`db/migrations-draft/01_prepare_user_id.sql`](file:///d:/expense-tracker/db/migrations-draft/01_prepare_user_id.sql)
-   - **Hasil yang Diharapkan**:
-     - `NOTICE: MIGRASI 01 SUKSES: Indeks expenses_user_id_idx berhasil dipasang.`
-     - Eksekusi instan (< 10 ms).
+   - **Hasil**: `NOTICE: MIGRASI 01 SUKSES: Indeks expenses_user_id_idx berhasil dipasang.`
 
-3. **Jalankan Backfill Data Sandbox (`02_backfill_sandbox.sql`)**:
+2. **Jalankan Backfill Sandbox (`02_backfill_sandbox.sql`)**:
    - Berkas: [`db/migrations-draft/02_backfill_sandbox.sql`](file:///d:/expense-tracker/db/migrations-draft/02_backfill_sandbox.sql)
-   - **Hasil yang Diharapkan**:
-     - `NOTICE: Statistik sebelum backfill sandbox: Total = 75 baris, user_id NULL = 75 baris.`
-     - `NOTICE: BACKFILL SANDBOX SUKSES: Berhasil mengaitkan 75 baris ke owner UUID 35404fc1-6a68-4dac-842c-72e6008ebbb9.`
-     - `NOTICE: Statistik akhir sandbox: Total baris = 75, Sisa baris NULL = 0.`
+   - **Hasil**: `NOTICE: BACKFILL SANDBOX SUKSES: Berhasil mengaitkan 75 baris ke owner UUID 35404fc1-6a68-4dac-842c-72e6008ebbb9. Sisa baris NULL = 0.`
 
-4. **Jalankan Penegakan Keamanan & RLS (`03_enable_rls.sql`)**:
+3. **Jalankan Penegakan Keamanan & RLS (`03_enable_rls.sql`)**:
    - Berkas: [`db/migrations-draft/03_enable_rls.sql`](file:///d:/expense-tracker/db/migrations-draft/03_enable_rls.sql)
-   - **Hasil yang Diharapkan**:
-     - Pagar awal memverifikasi 0 baris NULL sebelum menjalankan `ALTER COLUMN user_id SET NOT NULL`.
-     - 8 policy lama dihapus, RLS aktif (tanpa FORCE RLS), dan 4 policy owner dipasang.
+   - **Hasil**:
+     - Pagar NULL memvalidasi 0 baris NULL sebelum `SET NOT NULL`.
+     - Foreign Key diperbarui menjadi `ON DELETE RESTRICT`.
+     - 8 policy lama dihapus; 4 policy owner-only dipasang.
+     - Hak anon/PUBLIC dicabut; hak authenticated dibatasi (tanpa TRUNCATE/TRIGGER/REFERENCES).
+     - Fungsi `get_expense_stats` diperbarui menjadi `SECURITY INVOKER`.
      - `Success. No rows returned.`
-   - **Catatan Akses Dashboard**:
-     - Karena migrasi 03 sengaja **tidak memakai FORCE ROW LEVEL SECURITY**, kueri yang dijalankan langsung di Table Editor / SQL Editor dashboard Supabase (berjalan sebagai table owner `postgres`) tetap dapat melihat seluruh baris.
-     - Bukti isolasi RLS hanya sah diuji melalui simulasi role (`authenticated` vs `anon`) via [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql), kueri REST API dengan anon key, atau via web browser.
-
-5. **Jalankan Validasi Otorisasi & Negative Tests (`05_verify.sql`)**:
-   - Berkas: [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql)
-   - **Hasil yang Diharapkan**:
-     - `Uji Owner (SELECT): Terlihat 75 baris transaksi.`
-     - `Uji TRUNCATE authenticated: SUKSES DITOLAK (insufficient_privilege).`
-     - `Uji User Lain (SELECT): Terlihat 0 baris transaksi.`
-     - `Uji SELECT anon: 0 baris (Terisolasi via RLS).`
-     - `Uji INSERT anon: SUKSES DITOLAK (insufficient_privilege).`
-     - `Uji UPDATE anon: SUKSES DITOLAK (insufficient_privilege).`
-     - `Uji DELETE anon: SUKSES DITOLAK (insufficient_privilege).`
-     - `Uji TRUNCATE anon: SUKSES DITOLAK (insufficient_privilege).`
-     - `Uji EXECUTE RPC anon: SUKSES DITOLAK (insufficient_privilege).`
-     - `SELURUH PENGUJIAN OTORISASI & NEGATIVE TESTS PADA 05_verify.sql SUKSES!`
 
 ---
 
-### Langkah (c): Uji Akses Publik / Anonim Eksternal (REST API via Curl)
+### Langkah (e): Jalankan Verifikasi Pasca-RLS (`05_verify.sql`)
+- **Aksi**: Buka dan jalankan berkas [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql).
+- **Karakteristik**: Berjalan dalam transaksi `BEGIN ... ROLLBACK` (read-only terhadap efek samping).
+- **Hasil yang Diharapkan**:
+  - **Bagian 1-4 (Satu Blok DO)**:
+    - `OK: 1a. Kolom public.expenses.user_id berstatus NOT NULL`
+    - `OK: 1b. Foreign Key expenses_user_id_fkey berstatus ON DELETE RESTRICT`
+    - `OK: 1c. Index expenses_user_id_idx terpasang`
+    - `OK: 1d. RLS aktif (ENABLE RLS, tanpa FORCE RLS)`
+    - `OK: 2. Tepat 4 policy owner-only terpasang untuk authenticated (tanpa policy anon/public)`
+    - `OK: 3a. Role anon tidak memiliki hak akses pada tabel expenses`
+    - `OK: 3b. Role anon tidak memiliki hak akses pada sequence expenses_id_seq`
+    - `OK: 3c. Role authenticated dibatasi (hak TRUNCATE, TRIGGER, REFERENCES berhasil dicabut)`
+    - `OK: 4a. Fungsi get_expense_stats berstatus SECURITY INVOKER`
+    - `OK: 4b. Role anon tidak memiliki hak eksekusi pada get_expense_stats`
+  - **Bagian 5 (Simulasi Otorisasi)**:
+    - `OK: 5a.1. Owner berhasil SELECT data milik sendiri (75 baris terlihat)`
+    - `OK: 5a.2. INSERT owner tanpa id BERHASIL (hak sequence/identity cukup)`
+    - `OK: 5a.3. INSERT dengan user_id lain DITOLAK via RLS WITH CHECK (insufficient_privilege / 42501)`
+    - `OK: 5a.4. UPDATE mengubah user_id ke UUID lain DITOLAK via RLS WITH CHECK`
+    - `OK: 5a.5. UPDATE baris milik UUID lain mempengaruhi 0 baris (terisolasi penuh)`
+    - `OK: 5a.6. DELETE baris milik UUID lain mempengaruhi 0 baris (terisolasi penuh)`
+    - `OK: 5a.7. TRUNCATE oleh role authenticated berhasil DITOLAK (insufficient_privilege)`
+    - `OK: 5a.8. get_expense_stats(owner) grand_total cocok persis dengan SUM(amount) baris owner`
+    - `OK: 5b. Pengguna lain melihat 0 baris transaksi milik owner`
+    - `OK: 5c.1. SELECT anonim menghasilkan 0 baris`
+    - `OK: 5c.2 s.d. 5c.6. Seluruh aksi anonim (INSERT, UPDATE, DELETE, TRUNCATE, EXECUTE) DITOLAK`
 
+---
+
+### Langkah (f): Jalankan Probe Diagnostik Ulang Pasca-03 (Titik Probe 2)
+- **Aksi**: Buka dan jalankan kembali berkas [`db/migrations-draft/05b_tz_probe.sql`](file:///d:/expense-tracker/db/migrations-draft/05b_tz_probe.sql).
+- **Hasil yang Diharapkan**:
+  - Fungsi `get_expense_stats` kini telah berstatus `SECURITY INVOKER`.
+  - Jika hipotesis bug 14 jam terbukti pada langkah (c), maka pada langkah (f) ini hasilnya **TETAP MISMATCH** karena logika waktu internal fungsi belum diubah oleh migrasi 03.
+  - Hal ini memverifikasi bahwa RLS aktif dan mengisolasi baris, namun logika penentuan batas hari masih memerlukan perbaikan waktu.
+
+---
+
+### Langkah (g): JIKA Bug Terbukti, Terapkan 03b dan Jalankan Probe Penutup (Titik Probe 3)
+- **Aksi**:
+  1. Jalankan berkas [`db/migrations-draft/03b_fix_stats_timezone.sql`](file:///d:/expense-tracker/db/migrations-draft/03b_fix_stats_timezone.sql).
+     - Mengubah deklarasi variabel waktu menjadi `v_now_wib TIMESTAMP;`.
+  2. Jalankan kembali berkas [`db/migrations-draft/05b_tz_probe.sql`](file:///d:/expense-tracker/db/migrations-draft/05b_tz_probe.sql).
+     - **Hasil yang Diharapkan**:
+       - `today_total : OK (Rp 175000)`
+       - `week_total  : OK`
+       - `month_total : OK`
+       - `grand_total : OK`
+       - `KESIMPULAN: FUNGSI BEKERJA BENAR (Tidak ada pergeseran 14 jam).`
+  3. Jalankan kembali berkas [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql) untuk memastikan seluruh otorisasi tetap aman.
+
+---
+
+### Langkah (h): Uji Antarmuka Web Pemilik (UI Owner)
+1. Hubungkan file konfigurasi `.env.local` lokal ke URL dan Anon Key Sandbox.
+2. Jalankan server lokal (`npm run dev`) lalu buka antarmuka di peramban pada `http://localhost:3000/login`.
+3. Masuk menggunakan akun owner sandbox (email dan password untuk UUID `35404fc1-6a68-4dac-842c-72e6008ebbb9`).
+4. **Hasil yang Diharapkan**:
+   - Berhasil login ke dashboard pemilik; banner `MODE DEMO` **TIDAK MUNCUL**.
+   - Menampilkan 75 daftar transaksi replika sandbox.
+   - Kartu statistik (`Hari Ini`, `Minggu Ini`, `Bulan Ini`, `Total Keseluruhan`) menampilkan angka valid dan cocok persis dengan hitungan manual transaksi sandbox.
+   - Uji penambahan transaksi baru, pengubahan judul/nominal, dan penghapusan transaksi berjalan sukses.
+
+---
+
+### Langkah (i): Uji Penolakan Akses Publik / Anonim Eksternal (REST API via Curl)
 Jalankan pengujian HTTP via terminal/curl menggunakan Kunci Anon Sandbox:
 
 ```bash
@@ -128,64 +188,10 @@ curl -s -i -X POST "${SANDBOX_URL}/rest/v1/rpc/get_expense_stats" \
 
 ---
 
-### Langkah (d): Uji Akses Owner Sah via Web UI
-
-1. Jalankan aplikasi web lokal dengan menghubungkan `.env.local` ke Sandbox.
-2. Akses halaman `/login`. Masukkan **EMAIL** dan **PASSWORD** akun owner sandbox (yang didaftarkan untuk UUID `35404fc1-6a68-4dac-842c-72e6008ebbb9`).
-3. **Hasil yang Diharapkan**:
-   - Pengguna berhasil masuk ke dashboard pemilik (Bukan Mode Demo).
-   - Banner `MODE DEMO` **TIDAK MUNCUL**.
-   - Daftar transaksi memuat 75 baris pengeluaran replika sandbox.
-   - Kartu statistik (`Hari Ini`, `Minggu Ini`, `Bulan Ini`, `Total Keseluruhan`) menampilkan angka valid dan cocok dengan kueri manual.
-4. **Uji Operasi CRUD**:
-   - Tambah transaksi: Berhasil ditambahkan.
-   - Edit transaksi: Berhasil diubah.
-   - Hapus transaksi: Berhasil dihapus.
-
----
-
-### Langkah (e): Uji Isolasi Akun (User Kedua)
-
-1. Daftarkan user kedua di Supabase Sandbox (**Authentication > Users** > *Add User*).
-2. Logout dari owner, lalu login di `/login` dengan email dan password user kedua.
-3. **Hasil yang Diharapkan**:
-   - Halaman dashboard user kedua kosong (0 transaksi).
-   - Statistik menampilkan 0 di semua kategori.
-   - Tambah satu transaksi baru milik user kedua ("Kopi User 2", 15000).
-   - Logout dan login kembali sebagai Owner: Transaksi "Kopi User 2" **TIDAK TERLIHAT** di akun owner.
-
----
-
-### Langkah (f): Uji Deteksi Token Kedaluwarsa
-
-1. Login sebagai owner, lalu hapus atau ubah isi cookie `sb-*-auth-token` pada browser DevTools Application tab (mensimulasikan token kedaluwarsa).
-2. Refresh halaman `/`.
-3. **Hasil yang Diharapkan**:
-   - Rute Next.js menangkap sesi tidak valid.
-   - Layar pemulihan sesi eksplisit muncul: `"Sesi login Anda telah berakhir"`.
-   - Tombol `"Masuk Kembali"` mengarahkan ke `/login`.
-   - Aplikasi **TIDAK** terjatuh ke mode demo diam-diam (silent fallback dicegah).
-
----
-
-### Langkah (g): Uji Diagnostik Bug Zona Waktu (`05b_tz_probe.sql`)
-
-- **Aksi**: Buka SQL Editor di Sandbox. Buka dan jalankan berkas:
-  [`db/migrations-draft/05b_tz_probe.sql`](file:///d:/expense-tracker/db/migrations-draft/05b_tz_probe.sql).
-- **Cara Membaca Hasil**:
-  - Script menyisipkan 3 transaksi fixture relatif terhadap `now()` (kemarin malam 23:59 WIB, dini hari 00:30 WIB, dan siang 12:00 WIB).
-  - Script membaca output `get_expense_stats()` pada sesi bertimezone UTC:
-    - **Jika `today_total = Rp 75.000`**: Fungsi asli bekerja benar. Transaksi dini hari (00:30 WIB) berhasil terhitung. **TIDAK PERLU** menjalankan `03b_fix_stats_timezone.sql`.
-    - **Jika `today_total = Rp 50.000`**: **BUG TERBUKTI**. Transaksi dini hari (00:30 WIB) hilang akibat pergeseran batas +7 jam. **Tindakan**: Jalankan [`db/migrations-draft/03b_fix_stats_timezone.sql`](file:///d:/expense-tracker/db/migrations-draft/03b_fix_stats_timezone.sql) di sandbox, lalu ulangi probe untuk memastikan `today_total` pulih menjadi Rp 75.000.
-  - Skrip ini diakhiri dengan `ROLLBACK` sehingga tidak ada data sampah yang tertinggal di sandbox.
-
----
-
-### Langkah (h): Uji Rollback & Pengulangan
-
-1. Jalankan [`db/migrations-draft/04_rollback.sql`](file:///d:/expense-tracker/db/migrations-draft/04_rollback.sql) di SQL Editor.
-2. Jalankan kembali kueri curl anonim dari Langkah (c):
+### Langkah (j): Uji Rollback & Pengulangan Penuh
+1. Jalankan berkas [`db/migrations-draft/04_rollback.sql`](file:///d:/expense-tracker/db/migrations-draft/04_rollback.sql) di SQL Editor.
+2. Jalankan kembali kueri curl anonim pada Langkah (i):
    - Kueri `GET` dengan kunci anonim kembali berhasil membaca baris (keadaan warisan pulih).
-3. Jalankan kembali `00` sampai `03`:
+3. Jalankan kembali langkah (b) s.d. (d):
    - Semua langkah berhasil dieksekusi ulang tanpa hambatan.
-   - Membuktikan skrip migrasi bersifat idempoten dan aman diuji berkali-kali.
+   - Membuktikan skrip migrasi bersifat idempoten, teruji, dan siap dijalankan di produksi sesuai rencana rilis.
