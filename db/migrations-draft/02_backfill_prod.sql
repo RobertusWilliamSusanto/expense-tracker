@@ -13,10 +13,16 @@ BEGIN;
 DO $$
 DECLARE
     -- ========================================================================
-    -- PENGATURAN OWNER PRODUKSI:
+    -- PENGATURAN OWNER PRODUKSI & MODE EKSEKUSI:
+    -- ========================================================================
+    -- v_mode:
+    --   'first' : Validasi ketat baseline awal (harus persis 75 baris & Rp 4.728.100).
+    --   'rerun' : Validasi pertumbuhan (total_before >= 75), mentoleransi transaksi baru
+    --             yang masuk antara backfill awal dan penerapan RLS (03).
+    v_mode text := 'first';
+
     -- Nilai default ini SENGAJA gagal konversi ke UUID agar skrip tidak bisa
     -- berjalan tanpa input eksplisit pemilik. Ganti dengan UUID owner produksi Anda:
-    -- ========================================================================
     v_raw_owner_uuid text := '__ISI_OWNER_UUID_PROD__';
     v_target_owner_uuid uuid;
 
@@ -33,7 +39,12 @@ DECLARE
     v_null_after bigint;
     v_updated_count bigint;
 BEGIN
-    RAISE NOTICE 'Memulai proses backfill user_id di database PRODUKSI...';
+    RAISE NOTICE 'Memulai proses backfill user_id di database PRODUKSI (mode: %)...', v_mode;
+
+    -- 0. Validasi nilai v_mode
+    IF v_mode NOT IN ('first', 'rerun') THEN
+        RAISE EXCEPTION 'BACKFILL PROD GAGAL: Nilai v_mode "%" tidak sah! Gunakan ''first'' atau ''rerun''.', v_mode;
+    END IF;
 
     -- 1. Validasi konversi teks placeholder ke tipe UUID
     BEGIN
@@ -63,14 +74,24 @@ BEGIN
     RAISE NOTICE 'Statistik sebelum backfill produksi: Total = % baris, Nilai = Rp %, user_id NULL = % baris.', 
                  v_total_before, v_total_amount_before, v_null_before;
 
-    IF v_total_before <> v_expected_rows THEN
-        RAISE EXCEPTION 'BACKFILL PROD GAGAL: Jumlah baris produksi saat ini (%) tidak cocok dengan baseline introspeksi (%). Periksa apakah ada transaksi baru!', 
-                        v_total_before, v_expected_rows;
-    END IF;
+    IF v_mode = 'first' THEN
+        IF v_total_before <> v_expected_rows THEN
+            RAISE EXCEPTION 'BACKFILL PROD GAGAL (mode first): Jumlah baris produksi saat ini (%) tidak cocok dengan baseline introspeksi (%). Jika menjalankan ulang setelah transaksi baru masuk, ubah v_mode := ''rerun''!', 
+                            v_total_before, v_expected_rows;
+        END IF;
 
-    IF v_total_amount_before <> v_expected_total THEN
-        RAISE EXCEPTION 'BACKFILL PROD GAGAL: Total amount produksi saat ini (%) tidak cocok dengan baseline introspeksi (%). Periksa apakah ada transaksi baru!', 
-                        v_total_amount_before, v_expected_total;
+        IF v_total_amount_before <> v_expected_total THEN
+            RAISE EXCEPTION 'BACKFILL PROD GAGAL (mode first): Total amount produksi saat ini (%) tidak cocok dengan baseline introspeksi (%). Jika menjalankan ulang setelah transaksi baru masuk, ubah v_mode := ''rerun''!', 
+                            v_total_amount_before, v_expected_total;
+        END IF;
+    ELSIF v_mode = 'rerun' THEN
+        IF v_total_before < v_expected_rows THEN
+            RAISE EXCEPTION 'BACKFILL PROD GAGAL (mode rerun): Total baris produksi saat ini (%) kurang dari baseline minimal (%)!', 
+                            v_total_before, v_expected_rows;
+        END IF;
+
+        RAISE NOTICE 'Mode rerun aktif: Baseline awal % baris (Rp %), saat ini % baris (tambahan: % baris, total akumulasi: Rp %).',
+                     v_expected_rows, v_expected_total, v_total_before, (v_total_before - v_expected_rows), v_total_amount_before;
     END IF;
 
     IF v_null_before = 0 THEN
