@@ -32,7 +32,7 @@ BEGIN
     WHERE user_id IS NULL;
 
     IF v_null_count > 0 THEN
-        RAISE EXCEPTION 'MIGRASI 03 DIBATALKAN: Ditemukan % baris dengan user_id NULL! Jalankan ulang 02_backfill_prod.sql tepat sebelum 03.', v_null_count;
+        RAISE EXCEPTION 'MIGRASI 03 DIBATALKAN: Ditemukan % baris dengan user_id NULL! Jalankan ulang 02_backfill_sandbox.sql (di sandbox) atau 02_backfill_prod.sql dengan v_mode = ''rerun'' (di produksi) tepat sebelum 03.', v_null_count;
     END IF;
 END $$;
 
