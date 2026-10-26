@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Expense } from "@/types/expense";
-import { deleteExpense } from "@/app/actions";
+import { ExpenseRepository } from "@/lib/repository/types";
 import { Trash2, Loader2, AlertTriangle } from "lucide-react";
 
 interface DeleteExpenseModalProps {
@@ -10,6 +10,8 @@ interface DeleteExpenseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  repository: ExpenseRepository;
+  onUnauthorized?: () => void;
 }
 
 export default function DeleteExpenseModal({
@@ -17,6 +19,8 @@ export default function DeleteExpenseModal({
   isOpen,
   onClose,
   onSuccess,
+  repository,
+  onUnauthorized,
 }: DeleteExpenseModalProps) {
   const [isDeleting, setIsDeleting] = useState(false);
 
@@ -24,14 +28,20 @@ export default function DeleteExpenseModal({
 
   const handleDelete = async () => {
     setIsDeleting(true);
-    const res = await deleteExpense(expense.id);
+
+    const res = await repository.delete(expense.id);
     setIsDeleting(false);
 
-    if (res.success) {
+    if (res.ok) {
       onSuccess();
       onClose();
     } else {
-      alert(res.message || "Gagal menghapus data");
+      if (res.code === "UNAUTHORIZED" && onUnauthorized) {
+        onClose();
+        onUnauthorized();
+        return;
+      }
+      alert(res.code || "Gagal menghapus data");
     }
   };
 
@@ -68,7 +78,7 @@ export default function DeleteExpenseModal({
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
               <>
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-4 h-4 stroke-[2.5]" />
                 <span>Hapus</span>
               </>
             )}

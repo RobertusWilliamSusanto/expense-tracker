@@ -20,6 +20,40 @@ const eslintConfig = [
       "next-env.d.ts",
     ],
   },
+  {
+    files: ["src/lib/demo/**/*.{js,ts,jsx,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@supabase/*", "@/lib/supabase/*", "@/app/actions*"],
+              message:
+                "Demo repository must remain pure and free from Supabase or server action imports.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/app/dev-demo/**/*.{js,ts,jsx,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@supabase/*", "@/lib/supabase/*"],
+              message:
+                "Dev-demo route must never import Supabase modules.",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

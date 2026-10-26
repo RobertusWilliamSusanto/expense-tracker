@@ -1,170 +1,70 @@
-"use client";
+import React from "react";
+import { cookies } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import { isAuthTokenCookie } from "@/lib/supabase/cookie";
+import DemoTracker from "@/components/demo-tracker";
+import SessionRecoveryScreen from "@/components/session-recovery-screen";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
-import { createClient } from "@/lib/supabase/client";
-import { Expense, ExpenseStats } from "@/types/expense";
-import { fetchExpenseStats } from "@/app/actions";
-import Header from "@/components/header";
-import SummaryCard from "@/components/summary-card";
-import ExpenseForm from "@/components/expense-form";
-import ExpenseItem from "@/components/expense-item";
-import EditExpenseModal from "@/components/edit-expense-modal";
-import DeleteExpenseModal from "@/components/delete-expense-modal";
-import BottomTotal from "@/components/bottom-total";
-import { Wallet, Loader2 } from "lucide-react";
+export const dynamic = "force-dynamic";
 
-export default function Home() {
-  const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [stats, setStats] = useState<ExpenseStats>({
-    today_total: 0,
-    week_total: 0,
-    month_total: 0,
-    grand_total: 0,
-  });
-  const [loading, setLoading] = useState(true);
+interface PageProps {
+  searchParams?: Promise<{ demo?: string }>;
+}
 
-  // Modal States
-  const [selectedExpense, setSelectedExpense] = useState<Expense | null>(null);
-  const [isEditOpen, setIsEditOpen] = useState(false);
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+export default async function Page({ searchParams }: PageProps = {}) {
+  const resolvedSearchParams = searchParams ? await searchParams : {};
+  const isExplicitDemo = resolvedSearchParams.demo === "1";
 
-  // Memoize Singleton Supabase Client agar tidak dibuat ulang tiap render
-  const supabase = useMemo(() => createClient(), []);
+  // Periksa apakah browser mengirim cookie sesi Supabase (tunggal maupun bercabang .0/.1)
+  const cookieStore = await cookies();
+  const allCookies = cookieStore.getAll();
+  const hasAuthCookie = allCookies.some((c) => isAuthTokenCookie(c.name));
 
-  // Parallel Fetching + Race Condition Guard
-  const loadData = useCallback(async () => {
-    let isCurrent = true;
+  // Jika pengunjung meminta mode demo secara eksplisit via ?demo=1, sajikan demo
+  if (isExplicitDemo) {
+    return React.createElement(DemoTracker);
+  }
 
-    try {
-      // Eksekusi Parallel Fetching untuk memangkas Network Latency
-      const [historyResponse, statsData] = await Promise.all([
-        supabase
-          .from("expenses")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(100),
-        fetchExpenseStats(),
-      ]);
+  // Jika tidak ada cookie sesi sama sekali: pengunjung murni anonim -> sajikan demo
+  if (!hasAuthCookie) {
+    return React.createElement(DemoTracker);
+  }
 
-      if (!isCurrent) return;
+  // Jika ada cookie auth: verifikasi keabsahan sesi
+  let isOwner = false;
+  let isServiceUnavailable = false;
 
-      if (historyResponse.data) {
-        setExpenses(historyResponse.data);
-      }
-      setStats(statsData);
-    } catch (err) {
-      console.error("Failed to sync application data:", err);
-    } finally {
-      if (isCurrent) {
-        setLoading(false);
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getUser();
+
+    if (!error && data?.user) {
+      isOwner = true;
+    } else if (error) {
+      if (
+        error.name === "AuthRetryableFetchError" ||
+        error.status === 500 ||
+        error.status === 502 ||
+        error.status === 503 ||
+        error.status === 504 ||
+        error.message?.toLowerCase().includes("fetch failed")
+      ) {
+        isServiceUnavailable = true;
       }
     }
+  } catch (err: unknown) {
+    isOwner = false;
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (msg.includes("fetch failed") || msg.includes("enotfound") || msg.includes("network")) {
+      isServiceUnavailable = true;
+    }
+  }
 
-    return () => {
-      isCurrent = false;
-    };
-  }, [supabase]);
+  if (isOwner) {
+    const OwnerTracker = (await import("@/components/owner-tracker")).default;
+    return React.createElement(OwnerTracker);
+  }
 
-  // Realtime Subscription Management
-  useEffect(() => {
-    let cleanupLoadData: (() => void) | undefined;
-
-    const runLoad = async () => {
-      cleanupLoadData = await loadData();
-    };
-
-    runLoad();
-
-    const channel = supabase
-      .channel("realtime_expenses")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "expenses" },
-        () => {
-          loadData();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      if (cleanupLoadData) cleanupLoadData();
-      supabase.removeChannel(channel);
-    };
-  }, [supabase, loadData]);
-
-  const handleEditClick = (expense: Expense) => {
-    setSelectedExpense(expense);
-    setIsEditOpen(true);
-  };
-
-  const handleDeleteClick = (expense: Expense) => {
-    setSelectedExpense(expense);
-    setIsDeleteOpen(true);
-  };
-
-  return (
-    <div className="flex flex-col justify-between min-h-screen bg-[#0B0F17] text-white">
-      <Header />
-
-      <main className="px-5 py-4 space-y-6 flex-1 max-w-[480px] mx-auto w-full">
-        {/* Summary Card berbasis RPC Aggregation WIB */}
-        <SummaryCard stats={stats} />
-
-        {/* Form Input Expense */}
-        <ExpenseForm onSuccess={loadData} />
-
-        {/* Transaction History Section */}
-        <section className="space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-gray-400">
-            Riwayat Transaksi
-          </h3>
-
-          {loading ? (
-            <div className="flex items-center justify-center p-8 text-gray-500">
-              <Loader2 className="w-6 h-6 animate-spin" />
-            </div>
-          ) : expenses.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-gray-800 bg-gray-900/40 p-8 text-center flex flex-col items-center justify-center">
-              <div className="w-14 h-14 rounded-2xl bg-gray-800 flex items-center justify-center text-gray-400 mb-3">
-                <Wallet className="w-7 h-7" />
-              </div>
-              <h4 className="text-base font-bold text-white">Belum ada pengeluaran</h4>
-              <p className="text-xs text-gray-400 mt-1 max-w-[240px]">
-                Catat pengeluaran pertama Anda menggunakan form di atas.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {expenses.map((expense) => (
-                <ExpenseItem
-                  key={expense.id}
-                  expense={expense}
-                  onEdit={handleEditClick}
-                  onDelete={handleDeleteClick}
-                />
-              ))}
-            </div>
-          )}
-        </section>
-      </main>
-
-      {/* Realtime Bottom Total */}
-      <BottomTotal grandTotal={stats.grand_total} />
-
-      {/* Premium Edit & Delete Modals */}
-      <EditExpenseModal
-        expense={selectedExpense}
-        isOpen={isEditOpen}
-        onClose={() => setIsEditOpen(false)}
-        onSuccess={loadData}
-      />
-
-      <DeleteExpenseModal
-        expense={selectedExpense}
-        isOpen={isDeleteOpen}
-        onClose={() => setIsDeleteOpen(false)}
-        onSuccess={loadData}
-      />
-    </div>
-  );
+  // Cookie auth ADA tetapi sesi gagal diverifikasi (kedaluwarsa, revoke, atau network fail)
+  return React.createElement(SessionRecoveryScreen, { isServiceUnavailable });
 }

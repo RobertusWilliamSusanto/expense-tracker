@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: ["main", "feat/**"]
+  pull_request:
+    branches: ["main"]
+
+# Menolak seluruh izin token secara default; hanya membaca isi repositori
+permissions:
+  contents: read
+
+# Deduplikasi run CI: gunakan github.head_ref (untuk pull_request) atau github.ref_name (untuk push).
+# Keduanya menghasilkan nama branch murni yang identik (mis. "feat/supabase-auth-lite"),
+# sehingga push dan PR pada branch yang sama berbagi concurrency group dan tidak berjalan ganda.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, Test, & Build (Ubuntu Linux)
+    runs-on: ubuntu-latest
+
+    steps:
+      # PENTING: Aksi di-pin ke tag mayor (@v4). Pada sistem produksi dengan regulasi ketat,
+      # disarankan untuk mem-pin ke full commit SHA (misal actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11)
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Read Node Version
+        id: node-version
+        run: |
+          if [ -f .node-version ]; then
+            echo "NODE_VERSION=$(cat .node-version | tr -d '[:space:]')" >> $GITHUB_OUTPUT
+          else
+            echo "NODE_VERSION=22" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node-version.outputs.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install Dependencies (Clean Install)
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest Unit Suite
+        run: npm test
+
+      - name: Run Next.js Turbopack Build
+        # Menggunakan environment variable dummy publik murni untuk kompilasi statis Next.js.
+        # Bebas dari rahasia (zero secrets) dan tidak menyentuh database produksi.
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: "https://dummy-build-project.supabase.co"
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: "dummy-build-anon-key-for-static-compilation"
+        run: npm run build
+
+      - name: Audit Production Dependencies
+        # Memastikan tidak ada kerentanan keamanan pada paket produksi
+        run: npm audit --omit=dev
+
+      - name: Verify Package Signatures & Attestations
+        # Memverifikasi integritas kriptografis tanda tangan paket npm
+        run: npm audit signatures

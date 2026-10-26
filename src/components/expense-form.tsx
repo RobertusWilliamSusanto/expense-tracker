@@ -4,15 +4,17 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { expenseSchema, ExpenseFormData } from "@/types/expense";
-import { createExpense } from "@/app/actions";
+import { ExpenseRepository } from "@/lib/repository/types";
 import CategoryCarousel from "@/components/category-carousel";
 import { Loader2, Plus } from "lucide-react";
 
 interface ExpenseFormProps {
   onSuccess?: () => void;
+  repository: ExpenseRepository;
+  onUnauthorized?: () => void;
 }
 
-export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
+export default function ExpenseForm({ onSuccess, repository, onUnauthorized }: ExpenseFormProps) {
   const [serverError, setServerError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -43,97 +45,99 @@ export default function ExpenseForm({ onSuccess }: ExpenseFormProps) {
 
   const onSubmit = async (data: ExpenseFormData) => {
     setServerError(null);
-    const result = await createExpense(data);
 
-    if (!result.success) {
-      if (result.message) {
-        setServerError(result.message);
+    const result = await repository.create(data);
+    if (!result.ok) {
+      if (result.code === "UNAUTHORIZED" && onUnauthorized) {
+        onUnauthorized();
+        return;
       }
+      setServerError(result.code || "Gagal menyimpan pengeluaran. Silakan coba beberapa saat lagi.");
       return;
     }
 
     reset();
-    
+
     if (onSuccess) {
       onSuccess();
-    }
-
-    if (titleInputRef.current) {
-      titleInputRef.current.focus();
     }
   };
 
   return (
-    <div className="space-y-3">
-      {/* Premium Category Carousel */}
-      <CategoryCarousel
-        selectedCategory={selectedTitle}
-        onSelectCategory={handleSelectCategory}
-      />
+    <div className="bg-gray-900/60 backdrop-blur-xl border border-gray-800/80 rounded-3xl p-5 shadow-2xl relative overflow-hidden">
+      <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Form Input Card */}
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="rounded-3xl border border-gray-800 bg-[#111827] p-5 shadow-sm space-y-4 transition-all"
-      >
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         {serverError && (
-          <div className="rounded-xl border border-red-900/50 bg-red-950/40 p-3 text-xs text-red-400">
+          <div className="p-3 bg-rose-500/10 border border-rose-500/20 rounded-2xl text-rose-400 text-xs">
             {serverError}
           </div>
         )}
 
-        {/* Input Pengeluaran */}
-        <div className="rounded-2xl bg-gray-800/50 p-3.5 border border-transparent focus-within:border-gray-700 focus-within:bg-gray-900 transition-all">
-          <label htmlFor="title" className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
-            Pengeluaran
-          </label>
-          <input
-            {...titleRegisterProps}
-            ref={(e) => {
-              registerTitleRef(e);
-              titleInputRef.current = e;
-            }}
-            id="title"
-            type="text"
-            placeholder="Contoh: Makan siang"
-            className="w-full bg-transparent text-sm font-semibold text-white outline-none placeholder:text-gray-500 mt-1"
-          />
-          {errors.title && (
-            <p className="mt-1 text-xs font-medium text-red-500">{errors.title.message}</p>
-          )}
-        </div>
-
-        {/* Input Nominal */}
-        <div className="rounded-2xl bg-gray-800/50 p-3.5 border border-transparent focus-within:border-gray-700 focus-within:bg-gray-900 transition-all">
-          <label htmlFor="amount" className="block text-[11px] font-bold uppercase tracking-wider text-gray-400">
-            Nominal
-          </label>
-          <div className="flex items-center gap-1.5 mt-1">
-            <span className="text-xl font-black text-white">Rp</span>
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs font-semibold text-gray-400 mb-1.5 block">
+              Nama Pengeluaran
+            </label>
             <input
-              {...register("amount", { valueAsNumber: true })}
-              id="amount"
-              type="number"
-              placeholder="0"
-              className="w-full bg-transparent text-xl font-black text-white outline-none placeholder:text-gray-700"
+              {...titleRegisterProps}
+              ref={(e) => {
+                registerTitleRef(e);
+                titleInputRef.current = e;
+              }}
+              placeholder="Contoh: Kopi Kenangan, Bensin"
+              className="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-2xl px-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-all duration-200"
+            />
+            {errors.title && (
+              <p className="text-rose-400 text-xs mt-1.5 ml-1">{errors.title.message}</p>
+            )}
+          </div>
+
+          {/* Quick Select Category Carousel */}
+          <div>
+            <label className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2 block">
+              Pilih Cepat Kategori
+            </label>
+            <CategoryCarousel
+              onSelectCategory={handleSelectCategory}
+              selectedCategory={selectedTitle}
             />
           </div>
-          {errors.amount && (
-            <p className="mt-1 text-xs font-medium text-red-500">{errors.amount.message}</p>
-          )}
+
+          <div>
+            <label className="text-xs font-semibold text-gray-400 mb-1.5 block">
+              Nominal (Rp)
+            </label>
+            <div className="relative">
+              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-semibold">
+                Rp
+              </span>
+              <input
+                type="number"
+                {...register("amount", { valueAsNumber: true })}
+                placeholder="0"
+                className="w-full bg-gray-950 border border-gray-800 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-2xl pl-12 pr-4 py-3 text-sm text-white placeholder-gray-600 outline-none transition-all duration-200"
+              />
+            </div>
+            {errors.amount && (
+              <p className="text-rose-400 text-xs mt-1.5 ml-1">{errors.amount.message}</p>
+            )}
+          </div>
         </div>
 
-        {/* Submit Button */}
         <button
           type="submit"
           disabled={isSubmitting}
-          className="h-[52px] w-full rounded-xl bg-white text-sm font-bold text-gray-900 hover:bg-gray-100 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-md cursor-pointer"
+          className="w-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-gray-950 font-bold py-3.5 px-4 rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 text-sm shadow-lg shadow-emerald-500/20 active:scale-[0.99] cursor-pointer mt-2"
         >
           {isSubmitting ? (
-            <Loader2 className="w-5 h-5 animate-spin" />
+            <>
+              <Loader2 className="w-4 h-4 animate-spin text-gray-950" />
+              <span>Menyimpan...</span>
+            </>
           ) : (
             <>
-              <Plus className="w-4 h-4 stroke-[3]" />
+              <Plus className="w-4 h-4 stroke-[2.5]" />
               <span>Tambah Pengeluaran</span>
             </>
           )}
