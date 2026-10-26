@@ -6,12 +6,12 @@
 
 ---
 
-## 1. Ikhtisar & Strategi Rilis Zero-Downtime
+## 1. Ikhtisar & Strategi Rilis Downtime Ringan Terkontrol
 
-Tujuan utama rencana ini adalah memindahkan aplikasi dari sistem publik tanpa autentikasi ke sistem *dual-mode* terlindungi RLS, dengan menjamin:
-1. Tidak ada data transaksi yang hilang.
-2. Tidak ada jendela waktu (*gap*) di mana transaksi baru dapat tertulis tanpa `user_id`.
-3. Pengunjung publik lama dialihkan secara mulus ke mode demo lokal.
+Tujuan utama rencana ini adalah memindahkan aplikasi dari sistem publik tanpa autentikasi ke sistem *dual-mode* terlindungi RLS, dengan strategi **downtime ringan terkontrol** (*controlled minimal disruption*):
+1. Menjamin integritas data: tidak ada data riil yang hilang atau tertimpa.
+2. Memitigasi jendela waktu di mana transaksi baru tertulis tanpa `user_id` antara backfill dan penegakan RLS.
+3. Mengakui secara jujur bahwa sesi/tab browser pengunjung yang masih membuka antarmuka lama akan mengalami kekosongan data atau penolakan kueri setelah hak akses `anon` dicabut pada langkah 03, sampai browser memuat aset bundel web baru yang menyediakan mode demo lokal.
 
 ---
 
@@ -19,89 +19,100 @@ Tujuan utama rencana ini adalah memindahkan aplikasi dari sistem publik tanpa au
 
 ```mermaid
 flowchart TD
-    A["1. Backup CSV Mandiri (75 baris, Rp 4.728.100)"] --> B["2. Buat Akun Owner di Prod Auth -> Dapatkan OWNER_UUID_PROD"]
-    B --> C["3. Jalankan 00_precheck.sql di SQL Editor Prod"]
-    C --> D["4. Jalankan 01_prepare_user_id.sql (Aditif, 0 Downtime)"]
-    D --> E["5. Jalankan 02_backfill.sql (dengan OWNER_UUID_PROD)"]
+    A["1. Backup CSV Mandiri Awal (75 baris, Rp 4.728.100)"] --> B["2. Matikan Sign-Up Publik di Supabase Auth Prod"]
+    B --> C["3. Buat Akun Owner di Prod Auth -> Dapatkan OWNER_UUID_PROD"]
+    C --> D["4. Jalankan 00_precheck.sql di SQL Editor Prod"]
+    D --> E["5. Jalankan 01_prepare_user_id.sql (Aditif)"]
     E --> F["6. Deploy Kode Baru ke Vercel (feat/supabase-auth-lite)"]
     F --> G["7. Verifikasi Login Owner di URL Produksi (/login)"]
-    G --> H["8. Jalankan 03_enable_rls.sql (Kunci RLS & Cabut Anon)"]
-    H --> I["9. Jalankan 05_verify.sql (Validasi Akhir)"]
+    G --> H["8. Backup CSV Ulang Tepat Sebelum 03"]
+    H --> I["9. Jalankan 02_backfill_prod.sql (dengan OWNER_UUID_PROD)"]
+    I --> J["10. Jalankan 03_enable_rls.sql (Kunci RLS & Cabut Anon)"]
+    J --> K{"11. Apakah Probe Menemukan Bug Zona Waktu?"}
+    K -- Ya --> L["12. Jalankan 03b_fix_stats_timezone.sql"]
+    K -- Tidak --> M["13. Jalankan 05_verify.sql (Validasi Akhir)"]
+    L --> M
 ```
 
-### Tahap 1: Pencadangan Data & Pembuatan Identitas Pemilik
-1. **Ekspor Cadangan CSV**:
+### Tahap 1: Persiapan Keamanan & Akun Pemilik
+1. **Pencadangan Data Awal (CSV Export)**:
    - Buka Supabase Dashboard Produksi > **Table Editor** > `expenses`.
    - Klik **Export to CSV**. Simpan berkas cadangan di media penyimpanan lokal yang aman.
    - Catat metrik kontrol: Total `75` baris, akumulasi `amount` = `Rp 4.728.100`.
-2. **Pendaftaran Akun Owner Produksi**:
-   - Buka Supabase Dashboard Produksi > **Authentication** > **Users**.
-   - Klik **Add User** (atau gunakan alur invite). Masukkan email dan password pemilik yang kuat.
+2. **Matikan Sign-Up Publik**:
+   - Buka Supabase Dashboard Produksi > **Authentication** > **Providers** / **Settings**.
+   - Nonaktifkan opsi *"Allow new users to sign up"*.
+   - Tujuan: Menjamin tidak ada registrasi liar dari pihak luar selama jendela rilis.
+3. **Pendaftaran Akun Owner Produksi**:
+   - Di tab **Authentication > Users**, klik **Add User**.
+   - Daftarkan akun pemilik dengan email dan password yang sangat kuat.
    - Salin **User UID** hasil pembuatan akun. Catat sebagai `OWNER_UUID_PROD`.
 
 ---
 
-### Tahap 2: Persiapan Skema & Backfill (Non-Breaking)
-3. **Eksekusi Precheck**:
+### Tahap 2: Persiapan Skema & Deployment Web Baru
+4. **Eksekusi Precheck**:
    - Buka SQL Editor di Dashboard Produksi.
    - Jalankan [`db/migrations-draft/00_precheck.sql`](file:///d:/expense-tracker/db/migrations-draft/00_precheck.sql).
    - Pastikan tab `NOTICE` menyatakan `Precheck PASSED`. Jika terjadi galat, **STOP**.
-4. **Eksekusi Indeks (`01_prepare_user_id.sql`)**:
+5. **Eksekusi Indeks (`01_prepare_user_id.sql`)**:
    - Jalankan [`db/migrations-draft/01_prepare_user_id.sql`](file:///d:/expense-tracker/db/migrations-draft/01_prepare_user_id.sql).
    - Tahap ini murni aditif dan selesai seketika (< 10 ms).
-5. **Eksekusi Backfill (`02_backfill.sql`)**:
-   - Edit nilai variabel `v_target_owner_uuid` di [`db/migrations-draft/02_backfill.sql`](file:///d:/expense-tracker/db/migrations-draft/02_backfill.sql) menjadi `OWNER_UUID_PROD`.
-   - Jalankan skrip di SQL Editor.
-   - **Kompatibilitas Aplikasi Lama**: Pada titik ini, aplikasi lama di produksi tetap berfungsi normal dan tidak terputus karena policy warisan `Expenses Strict *` masih aktif dan mengizinkan pembacaan melalui klausa `OR (auth.uid() IS NULL)`.
-
----
-
-### Tahap 3: Deployment Aplikasi Web Baru
-6. **Deploy ke Hosting Produksi (Vercel)**:
+6. **Himbauan Penghentian Aktivitas Aplikasi Lama**:
+   - Berhenti memakai aplikasi lama dan hindari membagikan URL kepada pihak lain selama proses rilis berlangsung guna meminimalkan risiko transaksi baru masuk tanpa user ID.
+7. **Deploy Kode Baru ke Hosting Produksi (Vercel)**:
    - Gabungkan (*merge*) cabang `feat/supabase-auth-lite` ke cabang utama produksi atau picu *production deployment* di dashboard Vercel.
-   - Pastikan *Environment Variables* di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) tetap menunjuk ke instance produksi yang sah.
-7. **Verifikasi Smoke Test Aplikasi Baru**:
-   - Buka URL produksi di jendela penyamaran (*incognito*):
-     - Rute `/` harus menampilkan antarmuka Demo Tracker dengan banner `MODE DEMO`.
-   - Akses `/login` dan masuk menggunakan akun owner produksi yang baru dibuat.
-   - Masuk ke dashboard pemilik dan pastikan seluruh 75 transaksi lama terlihat.
+   - Pastikan *Environment Variables* di Vercel (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) terpasang benar.
+8. **Smoke Test Web Baru di URL Produksi**:
+   - Buka URL produksi di jendela *incognito*: rute `/` menampilkan Demo Tracker.
+   - Buka `/login`, masuk dengan email dan password owner produksi.
 
 ---
 
-### Tahap 4: Penguncian RLS & Pencabutan Hak Akses Publik
-8. **Eksekusi Pengetatan Keamanan (`03_enable_rls.sql`)**:
-   - Jalankan [`db/migrations-draft/03_enable_rls.sql`](file:///d:/expense-tracker/db/migrations-draft/03_enable_rls.sql) di SQL Editor.
-   - **Momen Transisi Kritis**:
-     - Di detik ini, seluruh hak `anon` dicabut dan 8 policy lama dihapus.
-     - Kueri anonim dari luar tidak lagi memiliki izin akses ke tabel `expenses`.
-     - Karena aplikasi web baru sudah terpasang, pengguna publik tetap mendapatkan pengalaman mulus di mode demo lokal tanpa error 500.
-     - Penulisan data baru tanpa `user_id` mustahil terjadi karena `user_id` telah dikunci `NOT NULL` dan dilindungi oleh policy `WITH CHECK ((select auth.uid()) = user_id)`.
-9. **Verifikasi Pasca-Rilis (`05_verify.sql`)**:
-   - Jalankan [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql).
-   - Pastikan seluruh pengujian otorisasi menghasilkan status `SUKSES`.
+### Tahap 3: Backfill & Penguncian RLS (Jendela Transisi Kritis)
+9. **Backup CSV Ulang**:
+   - Tepat sebelum menjalankan pengetatan RLS, lakukan ekspor CSV sekali lagi dari dashboard produksi selagi RLS lama masih mengizinkan akses.
+10. **Eksekusi Backfill Produksi (`02_backfill_prod.sql`)**:
+    - Buka berkas [`db/migrations-draft/02_backfill_prod.sql`](file:///d:/expense-tracker/db/migrations-draft/02_backfill_prod.sql).
+    - Ganti teks `'__ISI_OWNER_UUID_PROD__'` dengan nilai riil `OWNER_UUID_PROD`.
+    - Periksa apakah `v_expected_rows` (75) dan `v_expected_total` (4728100) masih sesuai atau perlu disesuaikan jika ada transaksi baru.
+    - Jalankan di SQL Editor Produksi sampai muncul konfirmasi sukses.
+11. **Eksekusi Pengetatan Keamanan (`03_enable_rls.sql`)**:
+    - Jalankan [`db/migrations-draft/03_enable_rls.sql`](file:///d:/expense-tracker/db/migrations-draft/03_enable_rls.sql).
+    - **Pencegahan Data Tanpa User ID**: Skrip 03 memiliki pagar DO di baris awal yang memverifikasi `COUNT(*) FILTER (WHERE user_id IS NULL) = 0`.
+    - Jika terdapat transaksi baru yang masuk antara langkah 10 dan 11, skrip 03 akan **otomatis membatalkan diri (RAISE EXCEPTION)**.
+    - *Solusi jika 03 gagal di pagar NULL*: Jalankan ulang `02_backfill_prod.sql` (bersifat idempoten), lalu segera eksekusi kembali `03_enable_rls.sql`.
+    - **Dampak Klien Lama**: Di detik ini, seluruh hak `anon` dicabut dan 8 policy lama dihapus. Tab browser lama yang belum memuat bundel aplikasi baru akan mendapati kueri kosong atau tertolak sampai pengguna melakukan refresh.
+12. **Eksekusi Koreksi Zona Waktu (Jika Terbukti Bug)**:
+    - Jika probe `05b_tz_probe.sql` di sandbox sebelumnya membuktikan adanya bug koersi zona waktu pada `get_expense_stats`:
+    - Jalankan [`db/migrations-draft/03b_fix_stats_timezone.sql`](file:///d:/expense-tracker/db/migrations-draft/03b_fix_stats_timezone.sql) di SQL Editor.
+13. **Verifikasi Akhir Pasca-Rilis (`05_verify.sql`)**:
+    - Jalankan [`db/migrations-draft/05_verify.sql`](file:///d:/expense-tracker/db/migrations-draft/05_verify.sql).
+    - Pastikan seluruh negative tests dan kueri otorisasi sukses.
 
 ---
 
-## 3. Jendela Waktu & Dampak Pengguna
-- **Waktu Eksekusi Skrip Database**: ~1 hingga 2 menit total di SQL Editor.
-- **Waktu Deployment Vercel**: ~1 hingga 3 menit.
-- **Downtime Operasional**: **0 Detik (Zero-Downtime)**. Pengguna publik tidak mengalami halaman *crash* atau *blank page*.
+## 3. Analisis Jendela Waktu & Dampak Pengguna
+- **Durasi Eksekusi Database**: ~1 hingga 2 menit total di SQL Editor.
+- **Karakteristik Downtime**: **Downtime Ringan Terkontrol (Bukan Zero-Downtime Murni)**.
+  - Pengguna baru/sesi baru: Mengakses rute `/` dan langsung dilayani mode demo lokal tanpa galat.
+  - Pemilik: Masuk melalui `/login` dan melihat seluruh 75 transaksi historis.
+  - Sesi lama yang masih menggantung: Menampilkan data kosong hingga halaman di-refresh.
 
 ---
 
 ## 4. Kriteria Pembatalan (*Abort Criteria*) & Rencana Rollback
 
 ### Kriteria Pembatalan
-Eksekusi rilis wajib **SEGERA DIHENTIKAN** jika salah satu dari kondisi berikut terjadi:
+Eksekusi rilis wajib **SEGERA DIBATALKAN** jika salah satu dari kondisi berikut terjadi:
 1. `00_precheck.sql` memicu `RAISE EXCEPTION`.
-2. `02_backfill.sql` melaporkan sisa baris `user_id NULL > 0` atau jumlah baris ter-update bukan 75.
-3. Login owner di `/login` gagal memvalidasi kredensial atau mengalami galat sesi.
-4. Terjadi galat 500 saat memuat statistik atau daftar transaksi pemilik.
+2. `02_backfill_prod.sql` gagal mencocokkan jumlah baris atau jumlah uang.
+3. `03_enable_rls.sql` gagal pada pemeriksaan integritas constraint.
+4. Login owner di `/login` produksi gagal memvalidasi sesi atau terjadi galat 500 terus menerus.
 
 ### Prosedur Rollback Cepat
-Jika kriteria pembatalan terpenuhi:
 1. **Rollback Database**: Buka SQL Editor dan segera jalankan seluruh isi berkas:
    [`db/migrations-draft/04_rollback.sql`](file:///d:/expense-tracker/db/migrations-draft/04_rollback.sql).
-   - Tindakan ini dalam < 1 detik memulihkan seluruh 8 policy lama, mengembalikan sifat `SECURITY DEFINER`, dan membuka kembali hak baca/tulis `anon`.
+   - Memulihkan 8 policy lama, mengembalikan sifat `SECURITY DEFINER`, dan membuka kembali hak baca/tulis `anon` dalam < 1 detik.
 2. **Rollback Aplikasi Web**: Di dashboard Vercel, lakukan *Instant Rollback* (*Redeploy*) ke build produksi sebelumnya (`main` lama).
-3. **Restorasi Data**: Jika terjadi anomali data yang merusak baris transaksi, gunakan file CSV cadangan yang diunduh pada Tahap 1.
+3. **Restorasi Data**: Jika terjadi anomali data, gunakan berkas CSV cadangan yang dibuat pada Langkah 1 atau Langkah 9.
