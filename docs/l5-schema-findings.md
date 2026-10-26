@@ -72,8 +72,20 @@ Terdapat 8 policy aktif di produksi:
   v_week_start := DATE_TRUNC('week', v_now_wib) AT TIME ZONE 'Asia/Jakarta';
   v_month_start := DATE_TRUNC('month', v_now_wib) AT TIME ZONE 'Asia/Jakarta';
   ```
-  *Hipotesis Bug*: Pada definisi asli, `v_now_wib` dideklarasikan sebagai `TIMESTAMPTZ`. Namun ekspresi `NOW() AT TIME ZONE 'Asia/Jakarta'` menghasilkan `TIMESTAMP WITHOUT TIME ZONE`. Pada sesi database bertimezone UTC, penampungan ke `TIMESTAMPTZ` dapat memicu koersi ulang yang menggeser batas awal hari maju 7 jam (menjadi jam 07:00 WIB), sehingga transaksi antara 00:00 s.d. 06:59 WIB berpotensi hilang dari `today_total`.
-  *Komparasi dengan Kode Lokal*: Implementasi di `LocalExpenseRepository.getStats` di sisi TypeScript sudah menerapkan perhitungan batas tanggal kalender Asia/Jakarta yang benar. Perilaku `get_expense_stats` database terhadap `LocalExpenseRepository` perlu dibandingkan secara empiris setelah eksekusi `05b_tz_probe.sql` di sandbox. Jika terbukti ada bug, disiapkan draf migrasi korektif `03b_fix_stats_timezone.sql`.
+  *Hipotesis Bug (Pergeseran 14 Jam, Menunggu Probe)*:
+  Pada definisi asli produksi, variabel `v_now_wib` dideklarasikan sebagai `TIMESTAMPTZ`. Turunan matematis pergeseran batas waktu pada sesi database bertimezone UTC (standar Supabase):
+  1. `NOW() AT TIME ZONE 'Asia/Jakarta'` menghasilkan `TIMESTAMP WITHOUT TIME ZONE` (jam dinding WIB murni).
+  2. Dalam sesi UTC, penampungan ke `v_now_wib` (`TIMESTAMPTZ`) memaksa nilai tersebut dibaca sebagai waktu UTC (+7 jam dari jam dinding WIB).
+  3. `DATE_TRUNC('day', v_now_wib)` memotong di batas awal hari UTC (00:00:00 UTC).
+  4. `AT TIME ZONE 'Asia/Jakarta'` mengonversi 00:00:00 UTC menjadi 07:00:00 WIB (menambah +7 jam lagi tanpa zona).
+  5. Ketika disimpan kembali ke variabel `v_today_start` (`TIMESTAMPTZ`), sesi UTC menganggap 07:00:00 tersebut sebagai 07:00:00 UTC (= 14:00:00 WIB).
+  6. Akibatnya, batas buggy teoritis bergeser maju **14 jam (HIPOTESIS, menunggu probe)**: dari yang seharusnya 00:00:00 WIB (17:00:00 UTC hari kemarin) menjadi 14:00:00 WIB (07:00:00 UTC hari ini).
+  7. Transaksi yang dicatat antara pukul 00:00:00 WIB hingga 13:59:59 WIB berpotensi **hilang dari `today_total`**.
+  
+  *Komparasi dengan `LocalExpenseRepository.getStats`*:
+  - Pada repositori lokal TypeScript (`LocalExpenseRepository.getStats`, digunakan untuk mode demo), perhitungan statistik menggunakan batas kalender jam dinding Asia/Jakarta yang benar (mulai dari 00:00:00 WIB hari ini).
+  - Jika bug 14 jam ini terbukti nyata di database melalui `05b_tz_probe.sql`, maka terdapat ketidaksesuaian angka statistik antara mode demo lokal (yang selalu benar) dan database Supabase (yang kehilangan transaksi sebelum pukul 14:00 WIB).
+  - Penerapan migrasi korektif [`db/migrations-draft/03b_fix_stats_timezone.sql`](file:///d:/expense-tracker/db/migrations-draft/03b_fix_stats_timezone.sql) (yang mengubah deklarasi menjadi `v_now_wib TIMESTAMP`) akan memulihkan batas awal hari database menjadi tepat 00:00:00 WIB, menyelaraskan angka statistik UI database dengan logika `LocalExpenseRepository`. Status perbaikan ini tetap berupa draf opsional berlabel HIPOTESIS sampai pemilik menjalankan probe di sandbox.
 - Filter baris:
   `WHERE (p_user_id IS NULL AND (user_id IS NULL OR user_id = auth.uid())) OR (p_user_id IS NOT NULL AND user_id = p_user_id)`
 
