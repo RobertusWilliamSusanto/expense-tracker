@@ -75,13 +75,18 @@ flowchart TD
 10. **Eksekusi Backfill Produksi (`02_backfill_prod.sql`)**:
     - Buka berkas [`db/migrations-draft/02_backfill_prod.sql`](file:///d:/expense-tracker/db/migrations-draft/02_backfill_prod.sql).
     - Ganti teks `'__ISI_OWNER_UUID_PROD__'` dengan nilai riil `OWNER_UUID_PROD`.
-    - Periksa apakah `v_expected_rows` (75) dan `v_expected_total` (4728100) masih sesuai atau perlu disesuaikan jika ada transaksi baru.
-    - Jalankan di SQL Editor Produksi sampai muncul konfirmasi sukses.
+    - Pada eksekusi pertama, gunakan `v_mode := 'first'` untuk memverifikasi baseline persis 75 baris dan Rp 4.728.100.
+    - Jalankan di SQL Editor Produksi sampai muncul konfirmasi sukses (`BACKFILL PROD SUKSES`).
 11. **Eksekusi Pengetatan Keamanan (`03_enable_rls.sql`)**:
     - Jalankan [`db/migrations-draft/03_enable_rls.sql`](file:///d:/expense-tracker/db/migrations-draft/03_enable_rls.sql).
     - **Pencegahan Data Tanpa User ID**: Skrip 03 memiliki pagar DO di baris awal yang memverifikasi `COUNT(*) FILTER (WHERE user_id IS NULL) = 0`.
-    - Jika terdapat transaksi baru yang masuk antara langkah 10 dan 11, skrip 03 akan **otomatis membatalkan diri (RAISE EXCEPTION)**.
-    - *Solusi jika 03 gagal di pagar NULL*: Jalankan ulang `02_backfill_prod.sql` (bersifat idempoten), lalu segera eksekusi kembali `03_enable_rls.sql`.
+    - Jika terdapat transaksi baru yang masuk antara langkah 10 dan 11, skrip 03 akan **otomatis membatalkan diri (RAISE EXCEPTION)**:
+      `MIGRASI 03 DIBATALKAN: Ditemukan X baris dengan user_id NULL! Jalankan ulang 02_backfill_prod.sql dengan v_mode = 'rerun' tepat sebelum 03.`
+    - *Solusi jika 03 gagal di pagar NULL*:
+      1. Buka kembali `02_backfill_prod.sql`.
+      2. Ubah variabel menjadi `v_mode := 'rerun'`.
+      3. Jalankan `02_backfill_prod.sql` di SQL Editor. Mode `rerun` akan mentoleransi pertumbuhan baris (`total_before >= 75`), melaporkan penambahan baris dan nominal baru, serta mengaitkan seluruh baris baru tersebut ke owner.
+      4. Segera jalankan kembali `03_enable_rls.sql`.
     - **Dampak Klien Lama**: Di detik ini, seluruh hak `anon` dicabut dan 8 policy lama dihapus. Tab browser lama yang belum memuat bundel aplikasi baru akan mendapati kueri kosong atau tertolak sampai pengguna melakukan refresh.
 12. **Eksekusi Koreksi Zona Waktu (Jika Terbukti Bug)**:
     - Jika probe `05b_tz_probe.sql` di sandbox sebelumnya membuktikan adanya bug koersi zona waktu pada `get_expense_stats`:
