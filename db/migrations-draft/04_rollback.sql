@@ -61,30 +61,34 @@ CREATE POLICY "Expenses Strict Delete" ON public.expenses
 ALTER TABLE public.expenses NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
 
--- 4. Pulihkan izin akses tabel dan sequence (termasuk hak anon)
+-- 4. Pulihkan izin akses tabel (berdasarkan JSON 'grants')
+-- Pulihkan seluruh hak akses asli termasuk TRUNCATE, TRIGGER, REFERENCES untuk authenticated dan anon:
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.expenses TO anon;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.expenses TO authenticated;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.expenses TO postgres;
 GRANT DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE public.expenses TO service_role;
 
+-- 5. Pulihkan izin akses sequence
+-- STATUS ACL SEQUENCE: TIDAK DIKETAHUI DARI JSON INTROSPEKSI AWAL.
+-- DIPULIHKAN BERDASARKAN ASUMSI (Menunggu hasil kueri docs/l5-extra-introspection.sql):
 GRANT ALL ON SEQUENCE public.expenses_id_seq TO anon;
 GRANT ALL ON SEQUENCE public.expenses_id_seq TO authenticated;
 GRANT ALL ON SEQUENCE public.expenses_id_seq TO postgres;
 GRANT ALL ON SEQUENCE public.expenses_id_seq TO service_role;
 
--- 5. Kembalikan kolom user_id menjadi nullable
+-- 6. Kembalikan kolom user_id menjadi nullable
 ALTER TABLE public.expenses ALTER COLUMN user_id DROP NOT NULL;
 
--- 6. Kembalikan Foreign Key menjadi ON DELETE CASCADE
+-- 7. Kembalikan Foreign Key menjadi ON DELETE CASCADE
 ALTER TABLE public.expenses DROP CONSTRAINT IF EXISTS expenses_user_id_fkey;
 
 ALTER TABLE public.expenses ADD CONSTRAINT expenses_user_id_fkey
     FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 
--- 7. Bersihkan indeks B-tree user_id
+-- 8. Bersihkan indeks B-tree user_id
 DROP INDEX IF EXISTS public.expenses_user_id_idx;
 
--- 8. Pulihkan fungsi get_expense_stats asli (SECURITY DEFINER + izin anon)
+-- 9. Pulihkan fungsi get_expense_stats asli (SECURITY DEFINER)
 CREATE OR REPLACE FUNCTION public.get_expense_stats(p_user_id uuid DEFAULT NULL::uuid)
  RETURNS TABLE(today_total bigint, week_total bigint, month_total bigint, grand_total bigint)
  LANGUAGE plpgsql
@@ -124,6 +128,8 @@ BEGIN
 END;
 $function$;
 
+-- STATUS ACL FUNGSI: TIDAK DIKETAHUI DARI JSON INTROSPEKSI AWAL (hanya ada prosecdef & anon_exec).
+-- DIPULIHKAN BERDASARKAN ASUMSI (Menunggu hasil kueri docs/l5-extra-introspection.sql):
 GRANT EXECUTE ON FUNCTION public.get_expense_stats(uuid) TO anon;
 GRANT EXECUTE ON FUNCTION public.get_expense_stats(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_expense_stats(uuid) TO service_role;
