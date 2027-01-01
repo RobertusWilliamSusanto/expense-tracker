@@ -1,49 +1,59 @@
-# dependencies (sangat berat, diabaikan)
+# Dependencies
 /node_modules
+**/node_modules
 /.pnp
-.pnp.js
+.pnp.*
 
-# testing & coverage
-/coverage
-
-# Next.js build output (dibuat otomatis oleh Vercel)
+# Next.js Build & Cache
 /.next/
+**/.next/
 /out/
-
-# production output
 /build
 
-# debug & error logs
+# Testing & Vitest Cache
+/coverage
+.vite/
+.vite-temp/
+
+# TypeScript & Linter Cache
+*.tsbuildinfo
+next-env.d.ts
+.eslintcache
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Database Backups, Exports & Draft SQL Internal
+*.dump
+*.backup
+*.bak
+*.sqlite
+*.sqlite3
+*.csv
+/db/
+
+# Logs & Debugging
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# local environment variables (SANGAT PENTING: Mencegah kebocoran Supabase Key!)
-.env*.local
-.env.sandbox.local
-.env
-.env.production
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea
 
-# vercel deployment metadata
+# Deployment
 .vercel
 
-# typescript declaration cache
-*.tsbuildinfo
-next-env.d.ts
-
-# backups and sensitive exports
-/backup/
-/backups/
-*.csv
-/.tmp/
-
-# IDE / Editor configuration
-.idea/
-.vscode/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-*.DS_Store
+# File & Folder Sementara Lokal
+struktur-folder.txt
+/scratch/
