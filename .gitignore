@@ -28,8 +28,9 @@ next-env.d.ts
 *.key
 *.p12
 *.pfx
+*.jks
 
-# Database Backups, Exports & Draft SQL Internal
+# Database Backups, Exports & Internal Ops Docs/SQL
 *.dump
 *.backup
 *.bak
@@ -37,6 +38,7 @@ next-env.d.ts
 *.sqlite3
 *.csv
 /db/
+/docs/
 
 # Logs & Debugging
 npm-debug.log*
@@ -54,6 +56,6 @@ Thumbs.db
 # Deployment
 .vercel
 
-# File & Folder Sementara Lokal
+# Local Scratch & Temp Files
 struktur-folder.txt
 /scratch/
