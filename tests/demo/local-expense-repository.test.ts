@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 import {
   LocalExpenseRepository,
+  DEMO_STORAGE_KEY,
   FICTITIOUS_DEMO_SEED,
   FICTITIOUS_TITLE_ALLOWLIST,
   MAX_DEMO_ITEMS,
@@ -41,6 +42,7 @@ describe("LocalExpenseRepository", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -245,14 +247,99 @@ describe("LocalExpenseRepository", () => {
     expect(notFoundDelete.code).toBe("NOT_FOUND");
   });
 
-  it("menghitung agregasi statistik getStats dengan akurat", async () => {
+  it("menghitung agregasi statistik getStats dengan akurat pada tanggal tengah bulan", async () => {
+    vi.useFakeTimers();
+    // Jumat, 15 Jan 2027 14:00 WIB (awal minggu: Senin 11 Jan 2027 00:00 WIB, awal bulan: 1 Jan 2027 00:00 WIB)
+    vi.setSystemTime(new Date("2027-01-15T14:00:00+07:00"));
+
+    mockStorage[DEMO_STORAGE_KEY] = JSON.stringify([
+      {
+        id: 1,
+        title: "Kopi Pagi",
+        amount: 20000,
+        created_at: "2027-01-15T08:00:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 2,
+        title: "Makan Siang",
+        amount: 30000,
+        created_at: "2027-01-12T10:00:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 3,
+        title: "Belanja Awal Bulan",
+        amount: 40000,
+        created_at: "2027-01-05T10:00:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 4,
+        title: "Transaksi Bulan Lalu",
+        amount: 50000,
+        created_at: "2026-12-20T10:00:00+07:00",
+        user_id: "demo-user",
+      },
+    ]);
+
     const repo = new LocalExpenseRepository();
     const statsRes = await repo.getStats();
 
     expect(statsRes.ok).toBe(true);
-    expect(statsRes.data?.grand_total).toBeGreaterThan(0);
-    expect(statsRes.data?.today_total).toBeGreaterThanOrEqual(0);
-    expect(statsRes.data?.week_total).toBeGreaterThanOrEqual(statsRes.data!.today_total);
-    expect(statsRes.data?.month_total).toBeGreaterThanOrEqual(statsRes.data!.week_total);
+    expect(statsRes.data).toEqual({
+      today_total: 20000,
+      week_total: 50000,
+      month_total: 90000,
+      grand_total: 140000,
+    });
+  });
+
+  it("menghitung agregasi statistik getStats dengan akurat pada batas awal bulan dan tahun (week_total > month_total)", async () => {
+    vi.useFakeTimers();
+    // Sabtu, 2 Jan 2027 01:15 WIB (awal minggu: Senin 28 Des 2026 00:00 WIB < awal bulan: 1 Jan 2027 00:00 WIB)
+    vi.setSystemTime(new Date("2027-01-02T01:15:00+07:00"));
+
+    mockStorage[DEMO_STORAGE_KEY] = JSON.stringify([
+      {
+        id: 1,
+        title: "Kopi Susu Gula Aren (Demo)",
+        amount: 22000,
+        created_at: "2027-01-02T00:45:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 2,
+        title: "Makan Siang Soto Ayam (Demo)",
+        amount: 35000,
+        created_at: "2027-01-01T22:00:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 3,
+        title: "Bensin Motor Pertalite (Demo)",
+        amount: 50000,
+        created_at: "2026-12-31T15:00:00+07:00",
+        user_id: "demo-user",
+      },
+      {
+        id: 4,
+        title: "Buku Tulis Catatan (Demo)",
+        amount: 18000,
+        created_at: "2026-12-23T12:00:00+07:00",
+        user_id: "demo-user",
+      },
+    ]);
+
+    const repo = new LocalExpenseRepository();
+    const statsRes = await repo.getStats();
+
+    expect(statsRes.ok).toBe(true);
+    expect(statsRes.data).toEqual({
+      today_total: 22000,
+      week_total: 107000,
+      month_total: 57000,
+      grand_total: 125000,
+    });
   });
 });
